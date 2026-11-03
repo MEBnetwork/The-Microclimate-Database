@@ -1,0 +1,81 @@
+---
+title: "The Microclimate DataBase (MDB) data control"
+output: 
+  pdf_document:
+    dev: png
+params:
+  peoplename: NULL
+  surname: NULL
+  email: NULL
+  projectname: NULL
+  projectsummary: NULL
+  choiceconcoor: NULL
+  continent: NULL
+  country: NULL
+  alt: NULL
+  lat: NULL
+  long: NULL
+  expname: NULL
+  manip: NULL
+  insitu: NULL
+  climvarmanip: NULL
+  citizens: NULL
+  sitname: NULL
+  habitat: NULL
+  logbrand: NULL
+  logtype: NULL
+  logage: NULL
+  logshield: NULL
+  loghomeshield: NULL
+  climvar: NULL
+  accuracy: NULL
+  tempres: NULL
+  sensheight: NULL
+  sensrange: NULL
+  daterangets: NULL
+  licts: NULL
+  sampmeth: NULL
+  multilayers: NULL
+  plotsize: NULL
+  daterangeveg: NULL
+  licveg: NULL
+  queryloc: NULL
+  queryexp: NULL
+  querysit: NULL
+  querylog: NULL
+  queryts: NULL
+  queryveg: NULL
+  tableloc: NULL
+  tableexp: NULL
+  tablesit: NULL
+  tablelog: NULL
+  tablets: NULL
+  tableveg: NULL
+---
+
+```{r setup, include=FALSE}
+pdf.options(useDingbats = T)
+knitr::opts_chunk$set(echo = F)
+knitr::opts_chunk$set(message = F)
+knitr::opts_chunk$set(warning = F)
+```
+
+```{r}
+set.seed(66)
+# library(maptools)
+# library(sf)
+# library(plotbiomes)
+# library(tidyverse)
+# library(rnaturalearth)
+# library(rnaturalearthdata)
+DF = params$DF
+report = params$report
+```
+
+Processing data: `r Sys.Date()`
+
+File identifier: `r params$hash`
+
+```{r}
+    report
+```
