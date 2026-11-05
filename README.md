@@ -44,12 +44,12 @@ The Microclimate DataBase
 
 <p align="center">
 
-The Moicroclimate DataBase (MDB) is the core data source for the MEB
+The Microclimate DataBase (MDB) is the core data source for the MEB
 Network, and currently consist of over 100.000 time series from more
 than 100 countries across the globe, submitted by more than a thousand
-data contributors. The folder contains all the scripts built and under
-development to ensure the data workflow from data owner submission
-toward the database exploration. <br />
+data contributors. The folder contains all the scripts built and those under
+development to take care of the data workflow from data owner submission
+to interactive exploration in the database. <br />
 <a href="https://github.com/MEBnetwork/The-Microclimate-DataBase"><strong>Explore
 the docs »</strong></a> <br /> <br />
 <a href="https://github.com/MEBnetwork/The-Microclimate-DataBase">View
@@ -166,7 +166,7 @@ example steps.
 
 ### Prerequisites
 
-The entire pipeline was buld using R, RStudio and PostgreSQL.
+The entire pipeline was built in R and PostgreSQL.
 
 ### Installation
 
