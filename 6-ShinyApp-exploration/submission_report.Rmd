@@ -1,0 +1,164 @@
+---
+title: "Microclimate Database – data use request form"
+
+
+Microclimate Ecology and Biogeography Network (MEB)
+www.meb-network.com
+All data use must comply with the MEB Data Policy and acknowledge data contributors appropriately. At this stage, this implies offering co-authorship to all data contributors whose data is used in the final project, upon significant intellectual contribution.
+
+output: 
+  pdf_document:
+    dev: png
+params:
+
+  # ==========================================
+  # PEOPLE
+  # ==========================================
+  peoplename: NULL
+  surname: NULL
+  email: NULL
+  projectname: NULL
+  projectsummary: NULL
+
+  # ==========================================
+  # LOCATION
+  # ==========================================
+  choiceconcoor: NULL
+  continent: NULL
+  country: NULL
+  alt: NULL
+  lat: NULL
+  long: NULL
+
+  # ==========================================
+  # EXPERIMENTS
+  # ==========================================
+  expname: NULL
+  manip: NULL
+  insitu: NULL
+  climvarmanip: NULL
+  citizens: NULL
+
+  # ==========================================
+  # SITES
+  # ==========================================
+  sitname: NULL
+  habitat: NULL
+
+  # ==========================================
+  # LOGGERS
+  # ==========================================
+  logbrand: NULL
+  logtype: NULL
+  logage: NULL
+  logshield: NULL
+  loghomeshield: NULL
+
+  # ==========================================
+  # TIME SERIES
+  # ==========================================
+  climvar: NULL
+  accuracy: NULL
+  tempres: NULL
+  sensheight: NULL
+  sensrange: NULL
+  daterangets: NULL
+  licts: NULL
+
+  # ==========================================
+  # VEGETATION
+  # ==========================================
+  sampmeth: NULL
+  multilayers: NULL
+  plotsize: NULL
+  daterangeveg: NULL
+  licveg: NULL
+
+  # ==========================================
+  # SQL QUERIES
+  # ==========================================
+  queryloc: NULL
+  queryexp: NULL
+  querysit: NULL
+  querylog: NULL
+  queryts: NULL
+  queryveg: NULL
+
+  # ==========================================
+  # FILTERED TABLES
+  # ==========================================
+  tableloc: NULL
+  tableexp: NULL
+  tablesit: NULL
+  tablelog: NULL
+  tablets: NULL
+  tableveg: NULL
+---
+
+```{r setup, include=FALSE}
+pdf.options(useDingbats = T)
+knitr::opts_chunk$set(echo = F)
+knitr::opts_chunk$set(message = F)
+knitr::opts_chunk$set(warning = F)
+```
+
+```{r}
+set.seed(66)
+# library(maptools)
+# library(sf)
+# library(plotbiomes)
+# library(tidyverse)
+# library(rnaturalearth)
+# library(rnaturalearthdata)
+DF = params$DF
+report = params$report
+# ==========================================
+# GET PARAMETERS
+# ==========================================
+
+# People
+peoplename     <- params$peoplename
+surname        <- params$surname
+email          <- params$email
+projectname    <- params$projectname
+projectsummary <- params$projectsummary
+
+```
+
+Data request date: `r Sys.Date()`
+
+## 1. Applicant information
+
+Full name of the main applicant: `r paste(peoplename, surname)`
+
+Email address: `r email`
+
+## 2. Project description
+
+Project title:  `r projectname`
+
+Short summary: `r projectsummary`
+
+## 3. Data requested
+
+
+## 4. Additional information or notes
+
+For the sake of simplicity and time efficiency, we are exclusively requesting access to the open-access data.
+
+
+## 5. Submission Instructions
+
+Please email the completed form to: meb-network@outlook.com
+
+You will receive a confirmation of receipt and further information on data availability. The process from submitting this form to receiving the data can take a few weeks.
+
+
+
+
+
+## 
+
+```{r}
+    report
+```
