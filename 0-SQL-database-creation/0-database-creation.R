@@ -1,7 +1,8 @@
 # ****************************************************************************** 
 # Create MDB database PostgreSQL
 # ******************************************************************************
-# Creator: Rémy and the SoilTemp Steering Committee
+# Creator: Rémy Beugnon, Bedassa Cheneka, Stijn Van de Vondel
+# Contact: remy.beugnon@cefe.cnrs.fr
 
 #### 1. Setup environment #### 
 # Cleaning environment
@@ -398,7 +399,7 @@ dm_mdb = connec %>%
   dm_set_segment(.,
                  list(People = c("people", 'meta_ts_people', 'survey_people'),
                       Metadata = c('locations', 'experiments', 'sites', 'site_flags'),
-                      Temperature = c('meta_ts', 'loggers', 'clim_timeseries','logger_flags','meta_ts_flags', 'clim_ts_flags'),
+                      Microclimate = c('meta_ts', 'loggers', 'clim_timeseries','logger_flags','meta_ts_flags', 'clim_ts_flags'),
                       Vegetation = c('survey_flags', 'species_flags', 'veg_surveys_flags',
                                      'meta_veg_surveys', 'species_traits','veg_surveys_traits', 'species'))) %>%
   dm_set_display(.,

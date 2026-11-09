@@ -1,39 +1,37 @@
+# ****************************************************************************** 
+# Push the datasets to the SQL database
+# ******************************************************************************
+# Rémy Beugnon, Bedassa Cheneka, Stijn Van de Vondel
+# Contact: remy.beugnon@cefe.cnrs.fr
 
+#### 1. Setup environment #### 
 library(DBI)
 library(RPostgres)
 library(getPass)
 library(dplyr)
-library(geosphere)  # for distance calculation
+library(geosphere)
 library(purrr)
 library(raster)
 library(stringr)
-
-
 library(openssl)
 
-passphrase <- charToRaw("MDB secret code phrase")
-
-key <- sha256(passphrase)
-
 #### 0. Connection to the database ####
-# @Bedassa Set your credentials below 
-
-dsn_database = "MDB"   #  name of your Database
-dsn_hostname = "postgres02.srv.idiv.de"
-dsn_port = 5432
-dsn_uid = "dbfKN5Xyr1"
-dsn_pwd = "z%Ri84s%$s<_8GU^"
+dsn_database = "MDB" 
+dsn_hostname = "XXXX"
+dsn_port = "XXX"
+dsn_uid = "XXX"
+dsn_pwd = "XXX"
 
 drv <- RPostgres::Postgres()
-
 connec <- dbConnect(drv, 
-                      dbname = dsn_database,
-                      host = dsn_hostname, 
-                      port = dsn_port,
-                      user = dsn_uid, 
-                      password = dsn_pwd)
+                    dbname = dsn_database,
+                    host = dsn_hostname, 
+                    port = dsn_port,
+                    user = dsn_uid, 
+                    password = dsn_pwd)
 
 #### 1. Functions ####
+# Identification based on fuzzy matching
 identify.fuzzy.matchs = function(pattern, vector, sensitivity = 1, min =1){
   matching = data.frame(position = NA,priority = NA)[-1,]
   for(i in 0:10){
@@ -57,56 +55,38 @@ identify.fuzzy.matchs = function(pattern, vector, sensitivity = 1, min =1){
   matching = 
     matching |> 
     mutate(match = vector[position]) |> 
-   dplyr:: select(match, priority) |> 
+    dplyr:: select(match, priority) |> 
     filter(priority >= min)
   return(matching)
 }
- ###### 1. functions ####
-#  update data vector entry of database
-
-# update.database <- function(old.db, new.data) {
+identify.fuzzy.multi <- function(new_row, db_df, cols, threshold = 1) {
+  require(stringdist)
   
+  # for each db row, compute similarity across columns
+  sim_scores <- apply(db_df[cols], 1, function(db_row) {
+    sims <- mapply(function(a, b) {
+      stringdist::stringsim(a, b, method = "jw")  # Jaro-Winkler
+    }, as.character(new_row[cols]), as.character(db_row))
+    mean(sims, na.rm = TRUE)  # average similarity across cols
+  })
   
-#   cat("\nDetails to be updated :\n")
-#   print(old.db)
-#   
-#   
-#   
-#   cat("\nDetails to be checked:\n")
-#   print(new.data)
-#   
-#   # Iterate through each field
-#   for (field in names(old.db)) {
-#     old_value <- as.character(old.db[[field]])
-#     new_value <- as.character(new.data[[field]])
-#     
-#     cat(paste0("\nField: ", field, 
-#                "\n  old Value: ", ifelse(is.na(old_value), "NA", old_value), 
-#                "\n  new Value: ", ifelse(is.na(new_value), "NA", new_value), "\n"))
-#     update <- readline(prompt = "Do you want to update this field with the suggested value? (y/n): ")
-#     if (tolower(update) == "y") {
-#       old.dbt[[field]] <- ifelse(is.na(new_value), old_value, old_value)
-#       cat("Field updated.\n")
-#     } else {
-#       cat("Field remains unchanged.\n")
-#     }
-#   }
-#   
-#   return(old.db)
-# }
-# 
-# updated.dbn <- update.database(old.db, new.data)
-# 
-# cat("\nUpdated Details:\n")
-# print(updated_pers)
+  matches <- db_df %>%
+    mutate(similarity = sim_scores) %>%
+    filter(similarity >= threshold) %>%
+    arrange(desc(similarity))
+  
+  return(matches)
+}
 
-#### >> 1.0. Flags ####
+#### > 2. Populate the database ####
+#### >> 2.0. Flags ####
+# Only the first time
 create.flags = F
 if(create.flags == T){
   flags.site = 
-    read.csv('C:\\Users\\cbedassaregassa\\OneDrive - Universiteit Utrecht\\Documents\\MDB-dev\\0-data\\flag-combination.csv') |> 
+    read.csv('flag-combination.csv') |> 
     dplyr::select(sif_id = val, 
-           sif_combination = flags) |> 
+                  sif_combination = flags) |> 
     mutate(sif_description = 'NOT DEFINED')
   
   app = sqlAppendTable(con = connec,
@@ -117,9 +97,9 @@ if(create.flags == T){
             statement = app)
   
   flags.loggers = 
-    read.csv('C:\\Users\\cbedassaregassa\\OneDrive - Universiteit Utrecht\\Documents\\MDB-dev\\0-data\\flag-combination.csv') |> 
+    read.csv('flag-combination.csv') |> 
     dplyr::select(lgf_id = val, 
-           lgf_combination = flags) |> 
+                  lgf_combination = flags) |> 
     mutate(lgf_description = 'NOT DEFINED')
   
   app = sqlAppendTable(con = connec,
@@ -130,9 +110,9 @@ if(create.flags == T){
             statement = app)
   
   flags.meta.ts = 
-    read.csv('C:\\Users\\cbedassaregassa\\OneDrive - Universiteit Utrecht\\Documents\\MDB-dev\\0-data\\flag-combination.csv') |> 
+    read.csv('flag-combination.csv') |> 
     dplyr::select(mtf_id = val,
-           mtf_combination = flags) |> 
+                  mtf_combination = flags) |> 
     mutate(mtf_description = 'NOT DEFINED')
   
   app = sqlAppendTable(con = connec,
@@ -143,9 +123,9 @@ if(create.flags == T){
             statement = app)
   
   flags.clim.ts = 
-    read.csv('C:\\Users\\cbedassaregassa\\OneDrive - Universiteit Utrecht\\Documents\\MDB-dev\\0-data\\flag-combination.csv') |> 
+    read.csv('flag-combination.csv') |> 
     dplyr::select(ctf_id = val, 
-           ctf_combination = flags) |> 
+                  ctf_combination = flags) |> 
     mutate(ctf_description = 'NOT DEFINED')
   
   app = sqlAppendTable(con = connec,
@@ -156,10 +136,9 @@ if(create.flags == T){
             statement = app)
 }
 
-#### >> 1.1 People ####
-# pers.to.test = DATASETS$people
-# people.list.db = tbl(connec, 'people') |> collect()
+#### >> 2.1 People ####
 
+#### >>> Testing if a person exist in the database and push ####
 push.person = function(
     pers.to.test, 
     people.list.db){
@@ -183,10 +162,10 @@ push.person = function(
                                          min = 1)
   }else{matchs.orcid = data.frame(match = 'a',priority = 0)[-1,]}
   
-  
+  # Identify pottential matchs based on name, ORCID and email
   matchs.coauthor.name = identify.fuzzy.matchs(pers.to.test$ppl_coauthor_name, 
-                                          people.list.db$ppl_coauthor_name,
-                                          sensitivity = 1)
+                                               people.list.db$ppl_coauthor_name,
+                                               sensitivity = 1)
   
   matchs.lastname = identify.fuzzy.matchs(pers.to.test$ppl_lastname, 
                                           people.list.db$ppl_lastname,
@@ -221,6 +200,7 @@ push.person = function(
     } 
   }
   
+  # Conbine the potential matching people
   m = 
     right_join(people.list.db, 
                matchs.orcid, 
@@ -244,6 +224,8 @@ push.person = function(
     relocate(priority, .before = ppl_id) |> 
     arrange(desc(priority)) |> 
     distinct(ppl_id, .keep_all = T)
+  
+  # Ask fro decision 
   
   if(nrow(m)>0){
     cat('There is/are match(es)\n\nPerson to add: \n')
@@ -290,40 +272,40 @@ push.person = function(
     }else{
       cat('CHOICE NOT CONFORM')
     }
-    }
-    if(action == '0'){
-      app = sqlAppendTable(con = connec,
-                           table = 'people',
-                           value = pers.to.test,
-                           row.names = F)
-      dbExecute(con = connec,
-                statement = app)
-      
+  }
+  if(action == '0'){
+    app = sqlAppendTable(con = connec,
+                         table = 'people',
+                         value = pers.to.test,
+                         row.names = F)
+    dbExecute(con = connec,
+              statement = app)
+    
+    db.people.id = 
+      tbl(connec, 'people') |>
+      dplyr::select(ppl_id) |>
+      collect() |>
+      max()
+    
+    cat('The new entry was added to the database')
+  }else{
+    id.valid = F
+    while(id.valid == F) {
       db.people.id = 
-        tbl(connec, 'people') |>
-        dplyr::select(ppl_id) |>
-        collect() |>
-        max()
-      
-      cat('The new entry was added to the database')
-    }else{
-      id.valid = F
-      while(id.valid == F) {
-        db.people.id = 
-          readline(paste0('Which database entry do you like to ',
-                          if(action == '1'){'update? '}else{'use? '},
-                          '\nentrer the ppl_id from the database'))
-        if(db.people.id %in% m$ppl_id){
-          cat(paste0("You will use the ppl_id: ", db.people.id))
-          confirm.2 = readline('Confirm your choice (y/n): \n')
-          if(confirm.2 == 'y'){id.valid = T}
-        }else{cat('CHOICE NOT CONFORM')}
-      }
-      if(action == 1){
-        
-        cat("Please run the update.database function and use the update.people function!")
-      }
+        readline(paste0('Which database entry do you like to ',
+                        if(action == '1'){'update? '}else{'use? '},
+                        '\nentrer the ppl_id from the database'))
+      if(db.people.id %in% m$ppl_id){
+        cat(paste0("You will use the ppl_id: ", db.people.id))
+        confirm.2 = readline('Confirm your choice (y/n): \n')
+        if(confirm.2 == 'y'){id.valid = T}
+      }else{cat('CHOICE NOT CONFORM')}
     }
+    if(action == 1){
+      
+      cat("Please run the update.database function and use the update.people function!")
+    }
+  }
   return(
     pers.to.test |>
       mutate(ppl_id = db.people.id) |>
@@ -331,44 +313,40 @@ push.person = function(
   )
 }
 
+#### >>> Push all people of a dataset ####
 push.people = 
   function(people.df){
     added =
       map_df(
-      .x = 1:nrow(people.df),
-      .f = ~push.person(
-        pers.to.test = people.df[.x,],
-        people.list.db = 
-          tbl(connec, 'people') |> 
-          collect()
-      )
-    ) 
+        .x = 1:nrow(people.df),
+        .f = ~push.person(
+          pers.to.test = people.df[.x,],
+          people.list.db = 
+            tbl(connec, 'people') |> 
+            collect()
+        )
+      ) 
     return(added)
   }
 
-# people_added = push.people(people.df = DATASETS$people)
-
-#### >> 1.2. Locations ####
-# loc.to.test = DATASETS$location
-# loc.list.db =
-#   tbl(connec, 'locations') |>
-#   collect()
-
+#### >> 2.2. Locations ####
+#### >>> Test and push one locations from the dataset ####
 push.loc = function(
     loc.to.test, 
     loc.list.db){
-  
+  # Identify potential match
   m = loc.list.db[
     paste0(
-    round(as.numeric(loc.list.db$loc_long),4),'_',
-    round(as.numeric(loc.list.db$loc_lat),4)) ==
+      round(as.numeric(loc.list.db$loc_long),4),'_',
+      round(as.numeric(loc.list.db$loc_lat),4)) ==
       paste0(
         round(as.numeric(loc.to.test$loc_long),4),'_',
         round(as.numeric(loc.to.test$loc_lat),4))
-      ,] |> 
+    ,] |> 
     mutate(priority = 1) |>
     relocate(priority, .before = loc_long)
   
+  # Ask for decision
   if(nrow(m)>0){
     cat('There is/are match(es)\n\nlocations to add: \n')
     print.data.frame(loc.to.test |> data.frame(), row.names = F)
@@ -406,16 +384,17 @@ push.loc = function(
       cat('CHOICE NOT CONFORM')
     }
   }
-    id.valid = F
-    if(action == 1){
-      
-      cat("Please prepare the updated vector and use the update.people function!")
-    }
+  id.valid = F
+  if(action == 1){
+    
+    cat("Please prepare the updated vector and use the update.people function!")
+  }
   return(
     loc.to.test
   )
 }
 
+#### >>> Push all the locations from the dataset ####
 push.locations = 
   function(location.df){
     added =
@@ -431,28 +410,23 @@ push.locations =
     return(added)
   }
 
-# added.locations = push.locations(location.df = DATASETS$location)
-
-#### >> 1.3. Experiments ####
-# exp.to.test = DATASETS$experiments
-# exp.list.db =
-#   tbl(connec, 'experiments') |>
-#   collect()
-
+#### >> 2.3. Experiments ####
+#### >>> Testing for duplicated and pushing unique experiment ####
 push.exp = function(
     exp.to.test, 
     exp.list.db){
   
+  # Identify duplicates
   matchs.exp.name = identify.fuzzy.matchs(exp.to.test$exp_name, 
-                                               exp.list.db$exp_name,
-                                               sensitivity = 1)
+                                          exp.list.db$exp_name,
+                                          sensitivity = 1)
   
   if(!is.na(exp.to.test$exp_doi) & 
      length(exp.list.db$exp_doi|>discard(is.na))>0){
     matchs.doi = identify.fuzzy.matchs(exp.to.test$exp_doi,
-                                         exp.list.db$exp_doi,
-                                         sensitivity = 1,
-                                         min = 1)
+                                       exp.list.db$exp_doi,
+                                       sensitivity = 1,
+                                       min = 1)
   }else{matchs.doi = data.frame(match = 'a',priority = 0)[-1,]}
   
   m = 
@@ -467,6 +441,7 @@ push.exp = function(
     arrange(desc(priority)) |> 
     distinct(exp_id, .keep_all = T)
   
+  # User decision 
   if(nrow(m)>0){
     cat('There is/are match(es)\n\nExperiments to add: \n')
     print.data.frame(exp.to.test |> data.frame(), row.names = F)
@@ -552,6 +527,7 @@ push.exp = function(
   )
 }
 
+#### >>> Push all experiments from the dataset ####
 push.experiments = 
   function(experiment.df){
     added =
@@ -567,12 +543,9 @@ push.experiments =
     return(added)
   }
 
-# experiments_added = push.experiments(experiment.df = exp.to.test)
+#### >> 2.4 Sites ####
 
-#### >> 1.4 Sites ####
-# site.to.test = DATASETS$sites
-# site.list.db = tbl(connec, 'sites') |> collect()
-
+#### >>> Identify duplicates and push single site ####
 push.site = function(
     site.to.test, 
     site.list.db){
@@ -599,7 +572,7 @@ push.site = function(
   
   m = 
     matchs.locations |>
-        mutate(priority = .99) |> 
+    mutate(priority = .99) |> 
     add_row(
       right_join(site.list.db,
                  matchs.name, 
@@ -633,8 +606,8 @@ push.site = function(
     cat('The new entry was added to the database')
     return(
       site.to.test |>
-       # mutate(site_id = db.site.id) 
-      mutate(site_id = as.integer(db.site.id))|>
+        # mutate(site_id = db.site.id) 
+        mutate(site_id = as.integer(db.site.id))|>
         relocate(site_id, .before = exp_id) |> 
         dplyr::select(-key)
     )
@@ -692,13 +665,14 @@ push.site = function(
   }
   return(
     site.to.test |>
-     # mutate(site_id = db.site.id) 
-    mutate(site_id = as.integer(db.site.id))|>
+      # mutate(site_id = db.site.id) 
+      mutate(site_id = as.integer(db.site.id))|>
       relocate(site_id, .before = exp_id) |> 
       dplyr::select(-key)
   )
 }
 
+#### >>> Push all the sites fron the dataset ####
 push.sites = 
   function(site.df){
     added =
@@ -714,29 +688,23 @@ push.sites =
     return(added)
   }
 
-# sites_added = push.sites(site.to.test)
-
-#### >> 1.5 Loggers ####
-# logger.to.test = DATASETS$loggers
-# logger.list.db =
-#   tbl(connec, 'loggers') |>
-#   collect()
-
+#### >> 2.5 Loggers ####
+#### >>> Identify duplicated loggers and push new ones ####
 push.logger = function(
     logger.to.test, 
     logger.list.db){
   
   matchs.logger.owner.id = 
     identify.fuzzy.matchs(logger.to.test$log_owner_id, 
-                                          logger.list.db$log_owner_id,
-                                          sensitivity = 1)
+                          logger.list.db$log_owner_id,
+                          sensitivity = 1)
   
   if(!is.na(logger.to.test$log_serial_number) & 
      length(logger.to.test$log_serial_number|>discard(is.na))>0){
     matchs.serial.number = identify.fuzzy.matchs(logger.to.test$log_serial_number,
                                                  logger.list.db$log_serial_number,
-                                       sensitivity = 1,
-                                       min = 1)
+                                                 sensitivity = 1,
+                                                 min = 1)
   }else{matchs.serial.number = data.frame(match = 'a', priority = 0)[-1,]}
   
   m = 
@@ -852,11 +820,7 @@ push.loggers =
     return(added)
   }
 
-# loggers_added = push.loggers(logger.df = logger.to.test)
-
-#### >> 1.6 Meta_ts ####
-# meta.ts.to.test = DATASETS$meta_ts
-# meta.ts.list.db = tbl(connec, 'meta_ts') |> collect()
+#### >> 2.6 Meta_ts ####
 
 push.meta.ts = function(
     meta.ts.to.test,
@@ -884,31 +848,29 @@ push.meta.ts = function(
     new_entry <- tibble::tibble()
   }
   
-  
-
   meta.ts.to.test$site_id =
     sites_added$site_id[sites_added$site_owner_id == meta.ts.to.test$site_id] |>
     as.integer()
-
+  
   meta.ts.to.test$log_id =
     loggers_added$log_id[loggers_added$log_owner_id == meta.ts.to.test$log_id] |>
     as.integer()
-
+  
   # Controls
   matchs.name =
     identify.fuzzy.matchs(meta.ts.to.test$mts_owner_id,
                           meta.ts.list.db$mts_owner_id,
                           sensitivity = 1)
-
+  
   m =
     right_join(meta.ts.list.db,
-                 matchs.name,
-                 by = c('mts_owner_id' = 'match')) |>
+               matchs.name,
+               by = c('mts_owner_id' = 'match')) |>
     relocate(priority, .before = mts_id) |>
     arrange(desc(priority)) |>
     distinct(mts_id, .keep_all = T)
-
-
+  
+  
   if(nrow(m)>0){
     cat('There is/are match(es)\n\nmeta.ts to add: \n')
     print.data.frame(meta.ts.to.test |> data.frame(), row.names = F)
@@ -923,13 +885,13 @@ push.meta.ts = function(
                          row.names = F)
     dbExecute(con = connec,
               statement = app)
-
+    
     db.meta.ts.id =
       tbl(connec, 'meta_ts') |>
       dplyr::select(mts_id) |>
       collect() |>
       max()
-
+    
     cat('The new entry was added to the database')
     return(
       meta.ts.to.test |>
@@ -937,7 +899,7 @@ push.meta.ts = function(
         relocate(mts_id, .before = site_id)
     )
   }
-
+  
   confirm.1 = 'n'
   while(confirm.1 != 'y'){
     action =
@@ -963,13 +925,13 @@ push.meta.ts = function(
                          row.names = F)
     dbExecute(con = connec,
               statement = app)
-
+    
     db.meta.ts.id =
       tbl(connec, 'meta_ts') |>
       dplyr::select(mts_id) |>
       collect() |>
       max()
-
+    
     cat('The new entry was added to the database')
   }else{
     id.valid = F
@@ -1003,12 +965,12 @@ push.meta.ts.s =
         .f = ~{
           print(.x)
           push.meta.ts(
-          meta.ts.to.test = meta.ts.df[.x,],
-          meta.ts.list.db =
-            tbl(connec, 'meta_ts') |>
-            collect()
+            meta.ts.to.test = meta.ts.df[.x,],
+            meta.ts.list.db =
+              tbl(connec, 'meta_ts') |>
+              collect()
           )}
-        )
+      )
     return(added)
   }
 
@@ -1018,7 +980,7 @@ push.meta.ts.s <- function(meta.ts.df) {
     .f = ~{
       message("\n--- Processing row: ", .x, " ---")
       print(meta.ts.df[.x, ])
-
+      
       # Try safely, catch errors
       tryCatch(
         {
@@ -1038,30 +1000,6 @@ push.meta.ts.s <- function(meta.ts.df) {
   return(added)
 }
 
-
-
-# helper: fuzzy compare multiple columns
-identify.fuzzy.multi <- function(new_row, db_df, cols, threshold = 1) {
-  require(stringdist)
-  
-  # for each db row, compute similarity across columns
-  sim_scores <- apply(db_df[cols], 1, function(db_row) {
-    sims <- mapply(function(a, b) {
-      stringdist::stringsim(a, b, method = "jw")  # Jaro-Winkler
-    }, as.character(new_row[cols]), as.character(db_row))
-    mean(sims, na.rm = TRUE)  # average similarity across cols
-  })
-  
-  matches <- db_df %>%
-    mutate(similarity = sim_scores) %>%
-    filter(similarity >= threshold) %>%
-    arrange(desc(similarity))
-  
-  return(matches)
-}
-
-
-
 push.meta.ts_multi_column = function(
     meta.ts.to.test, 
     meta.ts.list.db){
@@ -1080,10 +1018,6 @@ push.meta.ts_multi_column = function(
     meta.ts.to.test$site_id <- site_match$site_id[1]
   }
   
-  # Map log_id safely including log_brand
-  # log_match <- loggers_added %>%
-  #   filter(log_owner_id == meta.ts.to.test$log_id & 
-  #            log_brand == meta.ts.to.test$mts_log_brand)
   log_match <- loggers_added %>%
     filter(log_owner_id == meta.ts.to.test$log_id)
   
@@ -1096,9 +1030,6 @@ push.meta.ts_multi_column = function(
     warning("Multiple matching loggers found, taking the first one")
     meta.ts.to.test$log_id <- log_match$log_id[1]
   }
-  
-  
-  
   # Controls
   matchs.name = identify.fuzzy.multi(
     new_row = meta.ts.to.test,      # pass the whole row (data.frame of 1 row)
@@ -1170,8 +1101,6 @@ push.meta.ts_multi_column = function(
     )
     dbExecute(con = connec, statement = app)
     
-    
-    
     db.meta.ts.id = 
       tbl(connec, 'meta_ts') |>
       dplyr::select(mts_id) |>
@@ -1220,12 +1149,8 @@ push.meta.ts_multi_column =
     return(added)
   }
 
-# meta_ts_added = push.meta.ts.s(meta.ts.to.test)
-
-#### >> 1.7 clim_timeseries ####
+#### >> 2.7 clim_timeseries ####
 # no control needed
-# clim.ts.to.test = DATASETS$clim_ts
-# clim.ts.list.db = tbl(connec, 'clim_ts') |> collect()
 
 push.clim.ts = function(
     clim.ts.to.push, 
@@ -1242,9 +1167,6 @@ push.clim.ts = function(
                                                   cts_timestamp_utc = cts_timestamp,
                                                   cts_value , cts_sensor_id , 
                                                   cts_bexis_id, cts_update)
-      # clim.ts.to.test$mts_id[i] = 
-      #   meta_ts_added$mts_id[meta_ts_added$mts_owner_id == clim.ts.to.test$mts_id[i]] |>
-      #   as.integer()
       
       app = sqlAppendTable(con = connec,
                            table = 'clim_ts',
@@ -1332,29 +1254,18 @@ push.clim.ts.bulk <- function(clim.ts.to.push, connec) {
 }
 
 
-
-# clim_ts_added = push.clim.ts(clim.ts.to.test)
-
-# meta_ts_people
-# vegetation_survey
-# survey_people
-# species_composition
-# species
-
-#### 2. Pushing the dataset ####
+#### 3. Pushing the dataset ####
 data.path = '1-data/bexis_download/'
-source("C:\\Users\\cbedassaregassa\\OneDrive - Universiteit Utrecht\\Documents\\MDB-dev\\4-format-SQL\\4-data-formating for SQL.R")
-
-data.path = "C:\\Bedassa\\SoilTemp_Processed\\MDB-dev\\0-data\\bexis_download\\"
-
+# Source the formatting function
+source("4-data-formating for SQL.R")
+# Path to the datasets 
+data.path = "bexis_download\\"
 listing.bexis = read.csv(paste0(data.path, 'listing-bexis.csv'))
 list.files = list.files(data.path)
 list.zip.files = list.files[grep('BEXIS.zip', list.files)]
 
-listing.bexis<-listing.bexis[5:13,]
-
-
-## fill altitude if missing from from DEM
+#### Complete goepspatial informations ####
+# fill altitude if missing from from DEM
 
 dem <- raster("C:\\Users\\cbedassaregassa\\OneDrive - Universiteit Antwerpen\\SoilTemp\\SoilTemp_Database\\GDEM-10km-colorized.tif")
 coords <- xyFromCell(dem, 1:ncell(dem))
@@ -1371,28 +1282,24 @@ get_nearest_alt <- function(lon, lat, dem_df) {
   dem_df$loc_alt[which.min(dists)]
 }
 
-
-i <-2# dataset index
-
-
 bexis_id <- as.integer(str_extract(list.zip.files[i], "\\d+"))
 bexis_id
 list.zip.files[i]
 
+#### >> 3.1. Control dataset ####
+i = 1 # Check first dataset 
 DATASETS = 
   formate.dataset.to.sql(i=i, 
                          list.zip.files, 
-                         listing.bexis, data.path) # Function from 2-4-1-3
+                         listing.bexis, data.path)
 
+# Manual check
 any(duplicated(DATASETS$meta_ts$mts_owner_id)) ## should be FALSE
-
-
 unique(DATASETS$sites$site_owner_id)
 unique(DATASETS$meta_ts$site_id)
 str(DATASETS$meta_ts$log_id) # 
 
 # Collect all BEXIS IDs from relevant tables
-
 experiment <- dplyr::tbl(connec, "experiments")
 location <- dplyr::tbl(connec, "locations")
 loggers <- dplyr::tbl(connec, "loggers")
@@ -1405,12 +1312,15 @@ people_ids     <- (people %>% collect())$ppl_bexis_id
 experiment_ids <- (experiment %>% collect())$exp_bexis_id
 experiment_ids <- as.integer(experiment_ids)
 log_ids        <- (loggers %>% collect())$log_bexis_id
-#cts_ids        <- (clim_ts %>% collect())$cts_bexis_id
 sites_ids      <- (sites %>% collect())$site_bexis_id
 meta_ids      <- (meta_ts %>% collect())$mts_bexis_id
 
 # Combine all IDs into one vector
-all_ids <- c(ppl =unique(people_ids),exp= unique(experiment_ids), log=unique(log_ids), sites=unique(sites_ids), meta = unique(meta_ids)) 
+all_ids <- c(ppl =unique(people_ids),
+             exp= unique(experiment_ids), 
+             log=unique(log_ids), 
+             sites=unique(sites_ids), 
+             meta = unique(meta_ids)) 
 data.frame(id = all_ids)
 
 # Check if the bexis_id is already present
@@ -1421,7 +1331,7 @@ if(bexis_id %in% all_ids){
 }
 
 # Create a flag column: 2 if loc_alt is NA, 0 otherwise
-#DATASETS$location$flag <- ifelse(is.na(DATASETS$location$loc_alt), 2, 0)
+DATASETS$location$flag <- ifelse(is.na(DATASETS$location$loc_alt), 2, 0)
 
 # Check if there is duplicatiosn 
 any(duplicated(DATASETS$meta_ts$mts_owner_id)) # should be FALSE
@@ -1436,21 +1346,15 @@ DATASETS$location <- DATASETS$location %>%
   )) %>%
   ungroup()
 
-# # For sites
-# DATASETS$sites <- DATASETS$sites %>%
-#   rowwise() %>%
-#   mutate(site_alt = if_else(
-#     is.na(site_alt),
-#     get_nearest_alt(site_long, site_lat, dem_data),
-#     site_alt
-#   )) %>%
-#   ungroup()
-## check if clm_ts cts_sensor_id are in meta_ts mts_owner_id
 all(DATASETS$clim_ts$cts_sensor_id %in% DATASETS$meta_ts$mts_owner_id) # should be TRUE
 all(DATASETS$meta_ts$mts_owner_id %in% DATASETS$clim_ts$cts_sensor_id) # should be TRUE
+
 # If not TRUE, you need to check why and fix it before pushing the data
-# 2. Check mapping: cts_sensor_id (clim_ts) must exist in mts_owner_id (meta_ts)
-unmatched_sensors <- setdiff(unique(DATASETS$clim_ts$cts_sensor_id), unique(DATASETS$meta_ts$mts_owner_id))
+
+#2. Check mapping: cts_sensor_id (clim_ts) must exist in mts_owner_id (meta_ts)
+unmatched_sensors <- 
+  setdiff(unique(DATASETS$clim_ts$cts_sensor_id), 
+          unique(DATASETS$meta_ts$mts_owner_id))
 
 if(length(unmatched_sensors) > 0) {
   cat("The following sensors in clim_ts do not exist in meta_ts:\n")
@@ -1459,8 +1363,8 @@ if(length(unmatched_sensors) > 0) {
 } else {
   cat("All sensors in clim_ts have a matching mts_owner_id in meta_ts.\n")
 }
-## check sensor height
 
+## check sensor height
 unique(DATASETS$meta_ts$mts_sensor_height)
 
 DATASETS$loggers <- DATASETS$loggers %>%
@@ -1470,8 +1374,7 @@ DATASETS$loggers <- DATASETS$loggers %>%
 DATASETS$loggers <- DATASETS$loggers %>%
   mutate(log_serial_number = ifelse(is.na(log_serial_number), "NA", log_serial_number))
 
-
-
+#### >> 3.2. Push the dataset ####
 people_added = push.people(people.df = DATASETS$people)
 
 added.locations = push.locations(location.df = DATASETS$location)
@@ -1488,8 +1391,6 @@ sites_added = push.sites(DATASETS$sites)
 
 loggers_added <- push.loggers(DATASETS$loggers)
 
-#DBI::dbExecute(connec, "DELETE FROM meta_ts WHERE mts_bexis_id = 77;")
-
 meta_ts_added = push.meta.ts.s(DATASETS$meta_ts)
 
 DATASETS$clim_ts$cts_timestamp <- format(
@@ -1497,8 +1398,6 @@ DATASETS$clim_ts$cts_timestamp <- format(
   format = "%Y-%m-%d %H:%M:%S",
   tz = "UTC"
 )
-
-#clim_ts_added = push.clim.ts.bulk(DATASETS$clim_ts,connec)
 
 batch_size <- 500000
 ## start from Processing rows 6500001 to 7e+06 of 23629780
@@ -1525,8 +1424,4 @@ for (start in seq(13500001, n, by = batch_size)) {
   )
 }
 
-
-
-
-
-
+#### END ####
