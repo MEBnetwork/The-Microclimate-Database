@@ -1,0 +1,1477 @@
+---
+title: "The Microclimate DataBase (MDB) data check"
+output:
+  pdf_document:
+    toc: true
+    toc_depth: 2
+    dev: png
+    latex_engine: xelatex
+header-includes:
+  # booktabs / longtable / array - baseline table support
+  - \usepackage{booktabs}
+  - \usepackage{longtable}
+  - \usepackage{array}
+  # Required by kableExtra::kable_styling + column_spec (width + font_size)
+  - \usepackage{multirow}
+  - \usepackage{wrapfig}
+  - \usepackage{float}
+  - \usepackage{colortbl}
+  - \usepackage{pdflscape}
+  - \usepackage{tabu}
+  - \usepackage{threeparttable}
+  - \usepackage{threeparttablex}
+  - \usepackage[normalem]{ulem}
+  - \usepackage{makecell}
+  - \usepackage{xcolor}
+  # tcolorbox: used for the UNPROCESSABLE_SHEETS callout at the top of
+  # Section 4. Flagged silent-data-drop condition needs a
+  # prominent yellow/orange frame that reads differently from the normal
+  # error tables below it.
+  - \usepackage[most]{tcolorbox}
+  # Anti-orphan: keep section headers attached to at least ~5 lines of
+  # their content. Without this, a section title can end up as the last
+  # line of one page with its body starting on the next. Needspace
+  # reserves the requested vertical space before the break point;
+  # re-binding \section/\subsection lets every heading in the report
+  # benefit without per-section annotations in the markdown source.
+  - \usepackage{needspace}
+  # Capital `\Needspace*` is the starred macro from the needspace package -
+  # prevents LaTeX's stretchable glue from compressing the reserved space
+  # below a heading (lowercase `\needspace*` does NOT exist; the `*` there
+  # is parsed as a missing-number and xelatex aborts). The 7/6/5
+  # baselineskip reservations absorb the heading + first line of body (or
+  # first figure caption) without squeezing; smaller values left headings
+  # like "Time series" and "4. Check findings" as orphans.
+  - \let\origsection\section
+  - \renewcommand{\section}{\Needspace*{7\baselineskip}\origsection}
+  - \let\origsubsection\subsection
+  - \renewcommand{\subsection}{\Needspace*{6\baselineskip}\origsubsection}
+  - \let\origsubsubsection\subsubsection
+  - \renewcommand{\subsubsection}{\Needspace*{5\baselineskip}\origsubsubsection}
+  # Colours for the red "Note:" caption under plots whose underlying data
+  # carries a soft caveat (e.g. declared CRS disagrees with value range).
+  # Same palette as the rejection PDF's status banner so the visual weight
+  # reads consistently across both report templates.
+  - \definecolor{notebg}{RGB}{255,235,235}
+  - \definecolor{notefg}{RGB}{145,30,30}
+params:
+  DF: NA
+  hash: NA
+  ERRORS: NA
+  report: NA
+  identifier: !r NA_character_
+  # Distinct RAW_DATA_IDENTIFIER count (one per sensor stream), computed by
+  # render_report before the TIMESERIES sheet is dropped. Feeds the abstract.
+  n_timeseries: !r NA_integer_
+  # Source file name(s) as the submission bundle writes them
+  # (<id>-source.<ext>); render_report resolves these. Feeds the abstract.
+  source_files: !r character(0)
+  geo_notes: !r character(0)
+  transformations: !r data.frame()
+  # What the submitter confirmed in the submission app, for section 6. Supplied by
+  # the app only; empty for a CLI or batch run, which has no submitter to ask.
+  # Each entry records what was ASKED; whether it was APPLIED is resolved in that
+  # section against `transformations`, because several change paths are silent
+  # no-ops when nothing matches and the app cannot know the outcome.
+  submitter_confirmations: !r list()
+  # NA when the BEXIS export succeeded, or was skipped on purpose (a non-PASS,
+  # or a report-and-workbook build); a human-readable reason string when the
+  # export failed. A non-NA value triggers the first-page banner (the report
+  # was rendered although the archive could not be produced).
+  export_failed_reason: !r NA_character_
+  # Whether the location checks ran on this dataset: "ran", "error" (they
+  # stopped with an error, so nothing was checked), "partial" (some could not
+  # be run; geo_not_run names them), "none" (no sheet has both coordinate
+  # columns), or NA when the caller did not say. Section 7 says the
+  # coordinates passed only after "ran" or NA.
+  geo_status: !r NA_character_
+  # The location checks that could not be run (range, crs_plausibility,
+  # latlon_swap, country_match, spatial_outliers), for the "partial" note.
+  geo_not_run: !r character(0)
+  # FALSE when no submission package was built with this report because none
+  # was asked for (the report and workbook only); TRUE when one was; NA when
+  # not known, or when building it failed (the banner covers that). A passing
+  # report tells its reader to send the folder only when not FALSE.
+  package_built: !r NA
+  # The MDB team's address the report points to, from render_report(). NA falls
+  # back to the address in effect in the knitting process.
+  contact: !r NA_character_
+  # TRUE when the submission app built this report (.mdb_submitter_app()). Its
+  # reader then has the app's download, not a run's output folder: the review
+  # workbook beside this PDF, but no data/ folder, no transformations CSV and
+  # no plot folder. FALSE for a batch run, worded for its output folder.
+  in_app: FALSE
+---
+
+```{r setup, include=FALSE}
+pdf.options(useDingbats = TRUE)
+options(tinytex.verbose = TRUE)
+knitr::opts_chunk$set(echo    = FALSE,
+                      message = FALSE,
+                      warning = FALSE)
+
+```
+
+```{r helpers, include=FALSE}
+# Helper functions come from the mebr package namespace, injected into this
+# knit environment by render_report.R; no source() needed.
+```
+
+```{r data}
+DF     <- params$DF
+report <- params$report
+# Every "contact us" line below names this address, never a literal one.
+contact <- if (.mdb_contact_ok(params$contact)) params$contact else .mdb_contact()
+```
+
+```{r export-failed-banner, results='asis'}
+# When the BEXIS intake zip could not be
+# produced for this dataset (serialize > 2GB ceiling, encryption error,
+# disk-write failure, etc.), render a prominent first-page banner
+# explaining the situation. Validation content below still renders
+# normally - the curator can still see what the pipeline thought of
+# the data; the BEXIS team handles the export case manually outside
+# the pipeline.
+.render_export_failed_banner <- function(reason) {
+  if (is.null(reason) || is.na(reason) || !nzchar(reason)) return(invisible())
+  # Strip noise from the raw error string before rendering:
+  #   * The "Unencrypted RDS was saved at '<path>' - ..." addendum is a
+  #     debug hint for the curator/pipeline-author, not a submitter
+  #     concern; file paths clutter a user-facing banner.
+  #   * Keep the first-sentence summary ("Dataset too large for R
+  #     serialize() (est. X GB, ceiling Y GB)") - that IS informative.
+  # Regex splits on the first sentence terminator + space (period or em
+  # dash); falls back to the full string if no match. `sub` with a
+  # greedy-anchored pattern handles both "A. B..." and "A - B..." shapes.
+  reason_clean <- sub("\\. [A-Z].*$", ".", reason)   # trim at ". <Capital>"
+  reason_clean <- sub(" \u2014 .*$", "",   reason_clean)  # trim at " - ..."
+  # `latex_break_at_underscore` escapes LaTeX specials so the reason
+  # can't drop xelatex into math mode via a stray `_` / `%` / `$`.
+  #
+  # The whole banner is red so the "contact the curator" sentence reads
+  # as part of the advisory. It gives a direct instruction naming what's
+  # complete (the validation report) and what's missing (the BEXIS upload
+  # zip). The horizontal rule visually separates the banner from the
+  # standard Processing date / File identifier block immediately below.
+  #
+  # Only for a real failure. A package skipped on purpose (a non-PASS, or a
+  # build of the report and workbook only) never reaches here: render_report
+  # passes no reason for it, since there is nothing for anyone to resolve.
+  cat("\\noindent\\textcolor{red!70!black}{",
+      "\\textbf{The submission package could not be built.} ",
+      latex_break_at_underscore(reason_clean), " ",
+      "The check findings in this report are complete; only the ",
+      "encrypted data archive is missing. Please contact the MDB team at ",
+      latex_mailto(contact), " to resolve this.",
+      "}\n\n",
+      "\\vspace{4pt}\\noindent",
+      "\\textcolor{black!40}{\\rule{\\textwidth}{0.4pt}}",
+      "\\vspace{2pt}\n\n", sep = "")
+}
+.render_export_failed_banner(params$export_failed_reason)
+```
+
+Processing date: `r Sys.Date()`
+
+File identifier: `r if (!is.null(params$hash) && !is.na(params$hash)) params$hash else if (!is.na(params$export_failed_reason) && nzchar(params$export_failed_reason)) "none (the submission package could not be built, see the note above)" else "none (no submission package was built)"`
+
+```{r bexis-eval}
+# > 0, not > 1: a single critical error column must trigger FAIL. Any CRITICAL
+# flag anywhere in the report triggers FAIL. This closes the accidental-PASS
+# gap where expanding columns.xlsx enums (e.g. MICROCLIMATE_MEASUREMENT) would
+# otherwise silently flip a dataset with broken TIMESERIES data from FAIL to
+# PASS. See any_critical_error() in report_helpers.R for details.
+BEXIS.eval <- any_critical_error(report)
+```
+
+```{r verdict-banner, results='asis'}
+# Coloured verdict banner (green PASS / red FAIL) with a one-line tally of
+# what Section 4 found, computed from the same build_error_table() the
+# report renders below. The tally counts the rows as shown (per-sensor
+# spam is collapsed to one summary row), so the numbers match Section 4.
+.verdict_counts <- local({
+  et <- tryCatch(build_error_table(report), error = function(e) NULL)
+  if (is.null(et) || nrow(et) == 0L) {
+    list(crit = 0L, major = 0L, minor = 0L, adv = 0L)
+  } else {
+    is_issue <- et$Kind == "issue"
+    list(
+      crit  = sum(is_issue & et$Severity == "Critical"),
+      major = sum(is_issue & et$Severity == "Major"),
+      minor = sum(is_issue & et$Severity == "Minor"),
+      adv   = sum(et$Kind == "advisory"))
+  }
+})
+has_residual_issues <- (.verdict_counts$major + .verdict_counts$minor) > 0L
+.n_issue <- .verdict_counts$crit + .verdict_counts$major + .verdict_counts$minor
+.tally_str <- sprintf(
+  "%d Critical, %d Major, %d Minor finding%s; %d automatic correction%s.",
+  .verdict_counts$crit, .verdict_counts$major, .verdict_counts$minor,
+  if (.n_issue == 1L) "" else "s",
+  .verdict_counts$adv, if (.verdict_counts$adv == 1L) "" else "s")
+# "Verdict", as the review workbook says it.
+.verdict_word <- if (BEXIS.eval) "Verdict: FAIL" else "Verdict: PASS"
+.bk <- if (BEXIS.eval) "red!8"        else "green!8"
+.fr <- if (BEXIS.eval) "red!50!black" else "green!45!black"
+cat(sprintf(paste0(
+  "\\begin{tcolorbox}[colback=%s, colframe=%s, boxrule=0.8pt, arc=2pt,\n",
+  "                  left=8pt, right=8pt, top=5pt, bottom=5pt]\n",
+  "{\\large\\textbf{%s}}\\\\[2pt]\n",
+  "\\small %s\n",
+  "\\end{tcolorbox}\n\n"), .bk, .fr, .verdict_word, .tally_str))
+```
+
+```{r next-steps-checklist, results='asis'}
+# "What to do next" checklist - a simplified workflow guide at the top of
+# the PDF so a curator/submitter immediately knows what action the verdict
+# implies. Conditional on PASS / FAIL - only the relevant branch is
+# rendered, no clutter. EXPORT-FAIL already has its own red banner
+# above; this block sits below the BEXIS Upload line either way.
+#
+# Style mirrors the existing tcolorbox in the export-failed banner:
+# soft fill + matching frame, small text, tight margins.
+# Data licensed C passes the check; the note says what controlled access means
+# and that the data gets no DOI (.licence_c_note, the same words the app's
+# banner uses). Said in this box, on either verdict, so it is read before
+# anything is sent.
+# `id` names the review workbook as it is called (<id>_for_review.xlsx); with
+# none, the workbook is named without its file name. `n_sources` is how many
+# source files the package holds: a split upload's holds each of its files.
+.render_next_steps <- function(fail, residual = FALSE, built = NA,
+                               licence_note = NULL, id = NULL, n_sources = 1L) {
+  c_note <- if (length(licence_note) == 1L && nzchar(licence_note))
+    paste0("\\smallskip\\par\\textbf{Licence C.} ", licence_note, "\n") else ""
+  wb_name <- if (length(id) == 1L && !is.na(id) && nzchar(id))
+    paste0(", \\texttt{", latex_escape_inline(paste0(id, "_for_review.xlsx")), "},")
+    else ""
+  if (fail) {
+    cat("\\begin{tcolorbox}[colback=red!5, colframe=red!40!black,",
+        "boxrule=0.4pt, arc=2pt, left=8pt, right=8pt,",
+        "top=4pt, bottom=4pt]\n",
+        "{\\small\\textbf{\\textcolor{red!50!black}{What to do next}}}\\par\\smallskip\n",
+        "\\small\n",
+        "\\begin{enumerate}\n",
+        "\\setlength\\itemsep{2pt}\n",
+        "\\item Review \\textbf{Section 4 (Check findings)} below ",
+        "- every finding has a severity, location, and suggested fix.\n",
+        "\\item Open the review workbook", wb_name, " ",
+        "for per-row detail. Each of your sheets there ends with a column, ",
+        "\\texttt{\\_MAX\\_SEVERITY\\_}, giving the most severe finding on ",
+        "that row: sort by it to bring the urgent rows to the top.\n",
+        # The instruction comes from .mdb_send_it() (R/config.R), which lists
+        # every place that gives it, here and in the two branches below.
+        "\\item Correct your file and upload it again. ",
+        "Do \\emph{not} ", .mdb_send_it("the dataset"),
+        " until the check reads PASS.\n",
+        "\\end{enumerate}\n",
+        c_note,
+        "\\end{tcolorbox}\n\n", sep = "")
+  } else {
+    cat("\\begin{tcolorbox}[colback=green!5, colframe=green!40!black,",
+        "boxrule=0.4pt, arc=2pt, left=8pt, right=8pt,",
+        "top=4pt, bottom=4pt]\n",
+        "{\\small\\textbf{\\textcolor{green!40!black}{What to do next}}}\\par\\smallskip\n",
+        "\\small\n",
+        if (isTRUE(residual))
+          paste0("Some findings were reported that do not block the ",
+                 "submission. Please review ",
+                 "\\textbf{Section 4} before sending.\\par\\smallskip\n") else "",
+        "\\begin{enumerate}\n",
+        "\\setlength\\itemsep{2pt}\n",
+        "\\item Skim the report sections below to confirm the ",
+        "summary of the check matches your expectations. Make any ",
+        "final adjustments to your data file if anything looks off.\n",
+        # A report built without a package (the report and workbook only) has
+        # nothing to send: telling its reader to send the folder for upload
+        # would hand the team a dataset nobody packaged. Either way the package
+        # goes to the MDB team the way .mdb_send_it() says, as the app's "Your
+        # submission package is ready" line does (.app_package_next_step).
+        if (identical(built, FALSE))
+          paste0("\\item There is nothing to send yet: this report was ",
+                 "built without a submission package. Build the submission ",
+                 "package when your data is ready, and ",
+                 .mdb_send_it(at = latex_mailto(contact)), ".\n")
+        # Named as the package holds it (build_submission_bundle copies the
+        # report, the workbook, the archive, the csv/ folder and the source
+        # file into submission/, and leaves data/ behind), in the words of the
+        # app's download note (.app_package_parts), so a submitter opening it
+        # finds what this lists.
+        else
+          paste0("\\item ",
+                 .mdb_send_it(paste0("the submission package (",
+                                     .oxford(c("this PDF", "the review workbook",
+                                               "the encrypted archive",
+                                               "your data as CSV files",
+                                               if (isTRUE(n_sources > 1L))
+                                                 "your source files"
+                                               else "your source file")), ")"),
+                              at = latex_mailto(contact), capital = TRUE),
+                 ".\n"),
+        "\\end{enumerate}\n",
+        c_note,
+        "\\end{tcolorbox}\n\n", sep = "")
+  }
+}
+.licence_values <- local({
+  m <- DF$METADATA
+  j <- if (is.data.frame(m)) which(toupper(trimws(names(m))) == "LICENCE") else integer(0)
+  if (length(j)) as.character(m[[j[1]]]) else character(0)
+})
+# The C note says why the package holds an archive named -BEXIS.zip only when
+# the archive was built: a passing report built with its package. NA is an
+# archive that failed to build, which the red banner above says is missing.
+.render_next_steps(BEXIS.eval,
+                   residual = exists("has_residual_issues") &&
+                              isTRUE(has_residual_issues),
+                   built = params$package_built,
+                   licence_note = .licence_c_note(.licence_values,
+                     archive = !isTRUE(BEXIS.eval) &&
+                               isTRUE(params$package_built)),
+                   id = params$identifier,
+                   n_sources = max(1L, length(params$source_files)))
+```
+
+# 1. Authorship
+
+*One block per author, formatted for BEXIS submission copy-paste. Empty
+fields are omitted.*
+
+```{r authorship, results='asis'}
+P <- DF$PEOPLE
+if (is.null(P)) P <- data.frame()
+# Column names arrive pre-canonicalised from the pipeline, but a few
+# datasets still slip through with mixed case (Firstname / FIRSTNAME).
+# Upper-case locally so downstream lookups are case-insensitive without
+# touching upstream normalisation.
+if (nrow(P) > 0L) names(P) <- toupper(names(P))
+
+# STATUS_TIMESERIES / STATUS_SPECIES_DATA carry the role: empirical
+# vocabulary across many submissions is Owner, Contact, Co-author,
+# Acknowledge (with case variants and multi-role combos like
+# "Owner, Co-author, Contact, Acknowledge" or "Owner/Contact"). Parse
+# tolerantly: split on both comma and slash, case-fold, discard anything
+# that isn't a canonical role.
+.parse_roles <- function(x) {
+  if (is.null(x) || length(x) == 0L) return(character(0))
+  s <- as.character(x)
+  if (is.na(s) || !nzchar(trimws(s))) return(character(0))
+  parts <- trimws(unlist(strsplit(s, "[,/]")))
+  parts <- parts[nzchar(parts)]
+  lower <- tolower(parts)
+  # Match tolerantly on stem so noun/verb/plural variants all collapse
+  # to the canonical role. Variants seen in submitted files include
+  # "Acknowledgement" / "Acknowledgements" / "Acknowledged" (noun + verb
+  # forms), "Co author" / "Co-authors" (spacing + plural), and "Owners"
+  # (plural). Without tolerant matching these would all fall through to
+  # "Other".
+  canon <- ifelse(startsWith(lower, "owner"),                     "Owner",
+           ifelse(startsWith(lower, "contact"),                   "Contact",
+           ifelse(grepl("^co[- ]?author", lower),                 "Co-author",
+           ifelse(startsWith(lower, "acknowledg"),                "Acknowledge",
+                  NA_character_))))
+  unique(canon[!is.na(canon)])
+}
+
+# For grouping, each person goes into ONE section - the highest-
+# precedence role they hold (Owner > Contact > Co-author > Acknowledge).
+# The block body still lists ALL roles, so no information is lost.
+.primary_role <- function(roles) {
+  precedence <- c("Owner", "Contact", "Co-author", "Acknowledge")
+  hit <- precedence[precedence %in% roles]
+  if (length(hit) == 0L) "Other" else hit[1]
+}
+
+# COAUTHOR_NAME is a DISPLAY-NAME override per the submission template
+# ("Only to fill out if your 'authorship name' is different from what is
+# provided in the previous three columns"). Some submitted files carry the
+# instruction text itself in this column, so filter those out.
+.coauthor_is_instruction <- function(v) {
+  grepl("^only to fill", tolower(v))
+}
+
+# Per-author block: (label, value) pairs with empty values dropped.
+# Returns NULL for a fully-empty row. Non-NULL returns include:
+#   $key     dedup key (lowercased full name + email)
+#   $primary role used for section grouping (Owner/Contact/...)
+#   $pairs   character vector of "Label: value" lines for the block body
+.format_one_author <- function(P, i) {
+  f <- function(key) {
+    if (!(key %in% names(P))) return("")
+    raw <- P[[key]][i]
+    if (is.na(raw)) return("")
+    v <- trimws(sanitize(raw))
+    if (identical(v, "NA")) "" else v
+  }
+
+  # Display name: COAUTHOR_NAME override wins if present and not the
+  # leaked instruction placeholder; otherwise compose from the three
+  # name columns.
+  coauthor_override <- f("COAUTHOR_NAME")
+  if (nzchar(coauthor_override) && !.coauthor_is_instruction(coauthor_override)) {
+    full_name <- coauthor_override
+  } else {
+    parts <- c(f("FIRSTNAME"), f("MIDDLENAME_INITIALS"), f("LASTNAME"))
+    full_name <- trimws(paste(parts[nzchar(parts)], collapse = " "))
+  }
+
+  roles_ts <- .parse_roles(f("STATUS_TIMESERIES"))
+  roles_sp <- .parse_roles(f("STATUS_SPECIES_DATA"))
+
+  pairs <- character(0)
+  add <- function(label, val, mail = FALSE) {
+    # This block is emitted as markdown (pandoc -> LaTeX), so pandoc escapes
+    # the ordinary specials for us, but it passes a bare \command through as
+    # raw TeX - so a name like "\input{/etc/passwd}" would reach xelatex.
+    # latex_escape_inline neutralises that; its output (\&, \_, \{ ...) is read
+    # straight back by pandoc as escaped literals, so escaping here is safe.
+    #
+    # An address is written as its own mail link (latex_mailto, as the contact
+    # line is). Left to pandoc's autolinking, an address with an underscore was
+    # linked from after the escaped underscore, so the link went to another
+    # address than the one printed. Only a plain address, of
+    # letters, digits and . _ + - around one @, is linked; anything else stays
+    # escaped text.
+    if (!nzchar(val)) return(invisible(NULL))
+    shown <- if (isTRUE(mail) && grepl("^[A-Za-z0-9._+-]+@[A-Za-z0-9.-]+$", val))
+      latex_mailto(val) else latex_escape_inline(val)
+    pairs[[length(pairs) + 1L]] <<- sprintf("%s: %s", label, shown)
+  }
+  add("Name",              full_name)
+  if (length(roles_ts) > 0L) add("Role (timeseries)", paste(roles_ts, collapse = ", "))
+  if (length(roles_sp) > 0L) add("Role (species)",    paste(roles_sp, collapse = ", "))
+  add("Email",             f("EMAIL"), mail = TRUE)
+  add("Secondary email",   f("SECOND_EMAIL"), mail = TRUE)
+  add("ORCID",             f("ORCID"))
+  add("Affiliation",       f("AFFILIATION"))
+
+  if (length(pairs) == 0L) return(NULL)
+  # Primary role for grouping: prefer STATUS_TIMESERIES roles, but fall
+  # back to STATUS_SPECIES_DATA roles when TS is empty. This catches
+  # species-only contributors (e.g., a veg-survey acknowledgee listed
+  # with STATUS_TIMESERIES blank and STATUS_SPECIES_DATA = Acknowledgement)
+  # so they land in the correct section instead of "Other".
+  roles_combined <- c(roles_ts, roles_sp)
+  list(key     = paste(tolower(full_name), tolower(f("EMAIL")), sep = "\u001f"),
+       primary = .primary_role(roles_combined),
+       pairs   = pairs)
+}
+
+# Group by primary role - each person appears in exactly ONE group so
+# BEXIS copy-paste can map section -> form field directly (Owner =
+# "data provider" field, Contact = "primary contact" field, etc.).
+.ROLE_SECTIONS <- c(
+  Owner       = "Owners",
+  Contact     = "Contacts",
+  `Co-author` = "Co-authors",
+  Acknowledge = "Acknowledgements",
+  Other       = "Other / role not specified"
+)
+groups <- setNames(vector("list", length(.ROLE_SECTIONS)),
+                   names(.ROLE_SECTIONS))
+seen <- character(0)
+if (nrow(P) > 0L) {
+  for (i in seq_len(nrow(P))) {
+    r <- .format_one_author(P, i)
+    if (is.null(r))      next
+    if (r$key %in% seen) next
+    seen <- c(seen, r$key)
+    groups[[r$primary]][[length(groups[[r$primary]]) + 1L]] <- r$pairs
+  }
+}
+
+if (sum(vapply(groups, length, integer(1))) == 0L) {
+  cat("*No authorship information provided.*\n\n")
+} else {
+  # Within each section, number authors from 1 - each section maps to
+  # a distinct BEXIS form field so the per-section count is what the
+  # submitter actually cares about.
+  for (role in names(.ROLE_SECTIONS)) {
+    g <- groups[[role]]
+    if (length(g) == 0L) next
+    cat(sprintf("**%s**\n\n", .ROLE_SECTIONS[role]))
+    for (k in seq_along(g)) {
+      cat(sprintf("*Author %d*  \n", k))
+      cat(paste(paste0(g[[k]], "  "), collapse = "\n"), "\n\n", sep = "")
+    }
+  }
+}
+```
+
+```{r dataset-doi, results='asis'}
+# The "Dataset DOI" block sits right above Summary and below Authorship. It is a
+# box without a number, so the sections after it keep theirs
+# (the app and this report name some by number). Both neighbours are what the MDB
+# team copies into BExIS, and the submitter reads the same page. It holds the
+# submitter's answer to the app's DOI question, from the app's record, in the
+# sentence written for yes, no (one DOI or several) and "I am not sure". No answer
+# in the record (a batch or command-line run, or a submission that gave no valid
+# DOI) gives no block at all (.doi_pdf_block, R/dataset_doi.R).
+cat(.doi_pdf_block(params$submitter_confirmations, DF$METADATA))
+```
+
+# 2. Summary
+
+## Dataset overview
+
+*What was submitted, at a glance.*
+
+```{r overview-ingredients}
+M <- DF$METADATA
+if (is.null(M)) M <- data.frame()
+
+# Humanise measurement codes for display ("SOIL_MOISTURE" -> "soil
+# moisture"), reusing the same helper the title/abstract use.
+# Both of the following are interpolated inline (`r sensor_types_str`), and
+# knitr splices inline output into the .tex unescaped - so they are escaped
+# here, AFTER .humanise_name() has done its underscore-to-space rewriting.
+# Escaping first would leave humanise operating on "soil\_moisture".
+sensor_types_str <- if ("MICROCLIMATE_MEASUREMENT" %in% names(M)) {
+  tt <- unique(.humanise_name(sanitize(M$MICROCLIMATE_MEASUREMENT)))
+  tt <- tt[nzchar(tt) & tt != "na"]
+  if (length(tt) == 0L) .NO_VALUE else paste(tt, collapse = ", ")
+} else .NO_VALUE
+sensor_types_str <- latex_escape_inline(sensor_types_str)
+
+# Country codes -> full names ("ZW" -> "Zimbabwe").
+country_str <- if ("COUNTRY_CODE" %in% names(M)) {
+  cc <- unique(sanitize(M$COUNTRY_CODE))
+  cc <- cc[nzchar(cc) & toupper(cc) != "NA"]
+  if (length(cc) == 0L) .NO_VALUE else paste(iso2_to_name(cc), collapse = ", ")
+} else .NO_VALUE
+country_str <- latex_escape_inline(country_str)
+
+# "to", not a dash, between the two ends of both ranges below: no en-dash in
+# what a submitter reads (house style), and a hyphen between negative heights
+# reads as a minus ("-75 - -1 cm").
+y1 <- suppressWarnings(min(as.integer(M$START_DATE_YEAR), na.rm = TRUE))
+y2 <- suppressWarnings(max(as.integer(M$END_DATE_YEAR),   na.rm = TRUE))
+year_range <- if (is.finite(y1) && is.finite(y2)) {
+  if (y1 == y2) as.character(y1) else sprintf("%d to %d", y1, y2)
+} else "-"
+
+h1 <-suppressWarnings(min(as.numeric(M$SENSOR_HEIGHT), na.rm = TRUE))
+h2 <- suppressWarnings(max(as.numeric(M$SENSOR_HEIGHT), na.rm = TRUE))
+# One height once, as one year is ("-1 cm", never "-1 to -1 cm").
+height_range <- if (is.finite(h1) && is.finite(h2)) {
+  if (h1 == h2) sprintf("%s cm", format(h1)) else sprintf("%s to %s cm", format(h1), format(h2))
+} else "-"
+```
+
+Sensor type(s): `r sensor_types_str`
+
+Country/countries: `r country_str`
+
+Habitat type(s): `r safe_col(DF$METADATA, "HABITAT_TYPE", ", ")`
+
+Habitat sub-type(s): `r safe_col(DF$METADATA, "HABITAT_SUB_TYPE", ", ")`
+
+Temporal coverage: `r year_range`
+
+Sensor height range: `r height_range`
+
+Number of experiments: `r if ("EXPERIMENT_NAME" %in% names(DF$METADATA)) length(unique(DF$METADATA$EXPERIMENT_NAME)) else "-"`
+
+Number of sites: `r if ("SITE_ID" %in% names(DF$METADATA)) length(unique(DF$METADATA$SITE_ID)) else "-"`
+
+Number of rows: `r nrow(DF$METADATA)`
+
+```{r companion-workbook, results='asis'}
+.dataset_label <- function() {
+  id <- params$identifier
+  if (is.null(id) || is.na(id) || !nzchar(id)) return("<dataset>")
+  # Identifiers are submitter-name slugs (no underscores observed) but
+  # escape defensively in case that ever changes.
+  gsub("_", "\\\\_", id)
+}
+.ds <- .dataset_label()
+# Where the reader finds the workbook and the log of repairs. The app's download
+# holds the workbook next to this PDF and no transformations CSV. A batch run
+# writes the workbook next to this PDF too (review_workbook.R), with the CSV in
+# its data/ folder.
+.wb_where <- if (isTRUE(params$in_app)) "in your download" else "next to this report"
+# A passing file has nothing to correct: its findings are worth a look, and it is
+# ready to submit (the workbook's About note switches the same way).
+.wb_use <- if (BEXIS.eval) "then correct your\nfile and upload it again." else
+  paste("and check whether any of them are of concern.\nYour file passed the check,",
+        "so it is ready to submit.")
+.tx_where <- if (isTRUE(params$in_app)) "they are logged in Section~5 below." else
+  sprintf("they are logged in Section~5\nbelow and in \\texttt{data/%s-transformations.csv}.", .ds)
+cat(sprintf(paste0(
+  "\\begin{tcolorbox}[colback=black!3, colframe=black!25,\n",
+  "                  boxrule=0.3pt, arc=2pt, left=6pt, right=6pt,\n",
+  "                  top=4pt, bottom=4pt]\n",
+  "\\small\n",
+  "\\textbf{Review workbook:} the \\texttt{%s\\_for\\_review.xlsx} file\n",
+  "%s shows \\textbf{your file as you\n",
+  "sent it}. Values and column names are exactly as you wrote them\n",
+  "(only the submission template's own instruction and example rows have been removed),\n",
+  "with each cell marked by the findings in Section~4. Any\n",
+  "repairs to the data (standardisation of values, encoding\n",
+  "fixes, blank-value cleanup, date rebuilding, etc.)\n",
+  "are \\emph{not} reflected there; %s You can use the\n",
+  "review workbook to see where each finding is, %s\n",
+  "\\end{tcolorbox}\n"
+), .ds, .wb_where, .tx_where, .wb_use))
+```
+
+## Auto-generated title & abstract
+
+*Please review and edit before BEXIS submission.*
+
+**Suggested dataset title:**
+
+> `r build_dataset_title(DF)`
+
+**Suggested abstract:**
+
+> `r build_abstract_tail(DF, n_timeseries = params$n_timeseries, identifier = params$identifier, source_files = params$source_files)`
+
+*The `#[NNNN]` placeholder in the abstract is filled in by the MDB team. You do not need to do anything about it.*
+
+# 3. Figures
+
+## Site spatial distribution
+
+```{r map, out.width='100%'}
+# The interactive map is named only where there is one to open: it is built
+# only behind the mebr.export_interactive_map option, into a run's plot folder,
+# which the app's download does not hold.
+.map_html_note <- if (!isTRUE(params$in_app) && file.exists("map.html"))
+  "An interactive version is available as `map.html` in the plot output folder." else ""
+if (file.exists("map.png")) knitr::include_graphics("map.png")
+```
+`r plot_status_message("map", "Map")`
+
+Blue markers indicate sensor locations. **Top**: global overview, with the red rectangle marking the regional view below. **Bottom-left**: regional context, with the red rectangle marking the dataset extent. **Bottom-right**: dataset-scale view of the sensor sites. `r .map_html_note`
+
+## Biome distribution
+
+```{r biomes, out.width='100%'}
+if (file.exists("biomes.png")) knitr::include_graphics("biomes.png")
+```
+`r plot_status_message("biomes", "Biome")`
+
+Blue markers indicate sensor locations in climate space.
+
+## Sensor type
+
+```{r type, out.width='100%'}
+if (file.exists("type.png")) knitr::include_graphics("type.png")
+```
+`r plot_status_message("type", "Sensor type")`
+
+Distribution of microclimate measurement types.
+
+## Sensor height
+
+```{r height, out.width='100%'}
+if (file.exists("height.png")) knitr::include_graphics("height.png")
+```
+`r plot_status_message("height", "Sensor height")`
+
+\begingroup\small
+The y-axis shows sensor height relative to the soil surface, in centimetres. The dashed horizontal line at y = 0 marks the soil surface: values **above** the line are aboveground sensors (air, vegetation-layer microclimate); values **below** the line are belowground sensors (soil temperature, soil moisture). The x-axis carries no quantitative meaning; variables are spread horizontally so that dots at similar heights don't overlap. Each dot represents one unique combination of microclimate variable × sensor height, colour-coded by variable (legend below the plot). The number inside the dot indicates how many sensors in this submission share that combination. The silhouette (grass, shrubs, trees, roots, sky) is a schematic of a vegetated soil profile for orientation only; it does not reflect the actual site's vegetation.
+\endgroup
+
+## Time series
+
+```{r ts, results='asis'}
+# The ts plot emits one PNG per
+# (measurement, logger_type, sensor_code) combo - files named
+# ts_NN_<measurement-slug>_<logger-slug>_<code-slug>.png. Enumerate them
+# in name order (which is also generation order because of the NN prefix)
+# and embed sequentially. Fall back to the single-file legacy path for
+# any cached .rds workflow that still produces ts.png.
+.ts_pngs <- list.files(".", pattern = "^ts_.*\\.png$", full.names = FALSE)
+.ts_pngs <- sort(.ts_pngs)
+if (length(.ts_pngs) > 0L) {
+  for (f in .ts_pngs) {
+    cat(sprintf("\n![](%s){width=100%%}\n\n", f))
+  }
+} else if (file.exists("ts.png")) {
+  cat("![](ts.png){width=100%}\n\n")
+}
+```
+`r plot_status_message("ts", "Time series")`
+
+# 4. Check findings
+
+```{r unprocessable-callout, results='asis'}
+# Dedicated callout for UNPROCESSABLE_SHEETS. This flag marks
+# a silent-data-drop risk - the submission carried sheets the pipeline had
+# no way to handle - and deserves eyeball attention regardless of the rest
+# of the error picture. Rendered as a yellow framed box at the top of
+# Section 4 when it fires; absent otherwise.
+.render_unprocessable_callout <- function(rep) {
+  meta_major <- rep[["METADATA"]][["Major"]]
+  if (is.null(meta_major) || is.null(meta_major$ERRORS)) return(invisible())
+  # Match flag-key including any __N suffix that may still be in the dict.
+  hit_keys <- grep("^UNPROCESSABLE_SHEETS(__\\d+)?$",
+                    names(meta_major$ERRORS), value = TRUE)
+  if (length(hit_keys) == 0L) return(invisible())
+  err <- meta_major$ERRORS[[hit_keys[1L]]]$errors
+  desc <- if (is.data.frame(err) && "description" %in% names(err) &&
+              nrow(err) >= 1L) err$description[1L] else
+          "Some sheets are not part of the submission template, so we left them out; see details below."
+  sugg <- if (is.data.frame(err) && "suggestion" %in% names(err) &&
+              nrow(err) >= 1L) err$suggestion[1L] else ""
+  # Bold each sheet-name token inside the description so curators scanning
+  # the callout spot the affected sheets immediately. The validator emits
+  # "'SheetName' (N rows)" tokens; we wrap each 'SheetName' in \textbf{}.
+  # Order matters: latex_escape_inline FIRST (neutralises any \command a
+  # submitter smuggled into a sheet name - this box is raw LaTeX, so a bare
+  # sanitize would let \input{...} through), then inject \textbf{} because we
+  # want the bolding to stay as LaTeX. The escaper leaves ' untouched, so the
+  # quote-token match below still works.
+  desc_s <- latex_escape_inline(desc)
+  desc_s <- gsub("'([^']+)'", "\\\\textbf{'\\1'}", desc_s)
+  cat("\\begin{tcolorbox}[colback=yellow!10,colframe=orange!70!black,",
+      "title=\\textbf{Attention: sheets we left out},",
+      "left=4pt,right=4pt,top=4pt,bottom=4pt,boxrule=0.5pt]\n", sep = "")
+  cat(desc_s, "\n\n", sep = "")
+  if (nzchar(sugg)) cat("\\textit{Suggestion:} ", latex_escape_inline(sugg), "\n", sep = "")
+  cat("\\end{tcolorbox}\n\n")
+}
+.render_unprocessable_callout(report)
+```
+
+```{r error-table, results='asis'}
+# after_build: this report is only rendered by a build, so a coordinate
+# correction's hint must not send the reader back to a step before it.
+err_df <- build_error_table(report, after_build = TRUE)
+
+if (nrow(err_df) == 0L) {
+  cat("No findings in any of the checked sheets.\n")
+} else {
+  # Cap the Issue cell so no single flag runs for a third of a page. The
+  # full per-row / per-sensor detail always lives in the review workbook,
+  # so a truncated cell ends with a pointer there rather than a bare "...".
+  # 350 chars ~= 6 wrapped lines at font_size 9 in a 5.5cm column.
+  # A shortened cell ends "... (*)", and the table says once where the rest is
+  # (the old "(see the review workbook)" did not say which file or sheet).
+  # A cell of several lines is cut where a line ends, never inside a bullet
+  # (.cut_issue). The findings that write their own advice (.OWN_FIX_FLAGS) are
+  # not cut: their texts, advice included, are shown whole, a table row per line
+  # so a long one runs on to the next page (.pdf_cut_issue, render_sev_tables).
+  max_issue_width <- 350L
+  trunc_suffix <- "... (*)"
+  .shown <- .pdf_cut_issue(err_df$Issue, err_df$Flag, max_issue_width, trunc_suffix)
+  err_df$Cut <- !is.na(.shown) & !is.na(err_df$Issue) & .shown != err_df$Issue
+  err_df$Issue <- .shown
+  .cut_note <- function(cut) if (isTRUE(cut))
+    cat(sprintf(paste0("\\noindent\\textit{Text ending in (*) is shortened here. Each ",
+                       "finding, with its full advice and the rows it concerns, is on the ",
+                       "Summary sheet of the review workbook, ",
+                       "\\texttt{%s\\_for\\_review.xlsx}.}\n\n"), .ds))
+
+  # Split by kind: issues need curator action and are shown here. Advisories
+  # were auto-corrected by the pipeline, so they are shown in Section 5
+  # ("Transformations applied") as things to sanity-check, NOT as problems to
+  # resolve. `advisories` stays in scope for that later chunk (knitr shares the
+  # environment across chunks); render_sev_tables() is in report_helpers.R.
+  issues     <- err_df[err_df$Kind == "issue", , drop = FALSE]
+  advisories <- err_df[err_df$Kind == "advisory", , drop = FALSE]
+  issues_cut <- any(issues$Cut); adv_cut <- any(advisories$Cut)
+  issues$Cut <- NULL; advisories$Cut <- NULL
+  if (nrow(issues) > 0L) {
+    # On a PASS nothing here blocks the submission, so the heading does not ask
+    # for resolving. BEXIS.eval is the verdict.
+    if (isTRUE(BEXIS.eval)) {
+      cat("\n\n## Findings to resolve\n\n")
+      cat("These need your attention; the values they concern were left as you sent them.\n\n")
+    } else {
+      cat("\n\n## Findings to look at\n\n")
+      cat("None of these blocks your submission; the values they concern were left as you sent them.\n\n")
+    }
+    .cut_note(issues_cut)
+    render_sev_tables(issues)
+  }
+}
+```
+
+```{r transformations, results='asis'}
+# Transformations applied - the pipeline rewrote these submitter values to
+# canonical schema form (case, separators, aliases) before BEXIS
+# submission. Conditional on params$transformations being non-empty; for
+# clean datasets where no rewrites were needed, nothing is rendered and
+# the section header doesn't appear in the PDF.
+#
+# Record shape mirrors transformation_log.R's .TRANSFORMATION_COLS:
+#   stage, sheet, column, kind, original, canonical, n_affected, sample, note
+# Grouped by stage for readability; one kable per stage.
+tx <- params$transformations
+# Drop pure-bookkeeping rows from the PDF detailed table. Padding
+# absent schema columns with blanks, blank-value cleanup, and the
+# duplicate-row-collapse advisories are either not edits to the submitter's
+# own values, or are already reported once in the "Automatic corrections"
+# block above (the two collapse stages). Listing them again here is noise.
+# They all remain in the transformations CSV, so nothing is lost.
+if (!is.null(tx) && is.data.frame(tx) && nrow(tx) > 0L) {
+  .pdf_hidden_kind   <- c("pad")
+  .pdf_hidden_stages <- c("normalise_na_sentinels", "drop_na_ghost_rows",
+                          "collapse_duplicate_timeseries_rows")
+  .keep_tx <- !((tx$kind %in% .pdf_hidden_kind) |
+                (tx$stage %in% .pdf_hidden_stages))
+  tx <- tx[.keep_tx, , drop = FALSE]
+}
+# The empty optional sheets left out (omit_empty_optional) get one line of
+# their own below, not a row in the table of values.
+.empty_left <- character(0)
+if (!is.null(tx) && is.data.frame(tx) && nrow(tx) > 0L) {
+  .is_empty_sheet <- tx$stage %in% "omit_empty_optional"
+  .empty_left <- unique(tx$sheet[.is_empty_sheet & !is.na(tx$sheet)])
+  tx <- tx[!.is_empty_sheet, , drop = FALSE]
+}
+# Section 5 ALWAYS emits (keeps section numbering stable - otherwise a clean
+# dataset jumps 4 -> 6 and reads as a missing-section bug). It is the single
+# home for everything the pipeline changed automatically: the flagged
+# auto-corrections (advisories, "please verify") first, then the detailed
+# value-standardisation table. `advisories` is defined in the error-table
+# chunk above; knitr shares the environment across chunks.
+has_adv <- exists("advisories") && is.data.frame(advisories) && nrow(advisories) > 0L
+has_tx  <- !is.null(tx) && is.data.frame(tx) && nrow(tx) > 0L
+
+cat("\n\n# 5. Transformations applied\n\n")
+
+if (length(.empty_left))
+  cat("\\noindent ", latex_escape_inline(sprintf(
+        "Empty %s we left out: %s. They are optional, so nothing is missing.",
+        if (length(.empty_left) == 1L) "sheet" else "sheets",
+        paste(.empty_left, collapse = ", "))), "\n\n", sep = "")
+
+if (!has_adv && !has_tx) {
+  cat("\\noindent ",
+      if (length(.empty_left)) "No other changes were needed. " else "No changes were needed. ",
+      "The values in this submission already ",
+      "matched the expected format (spelling, capitalisation and layout), ",
+      "so no cell or column was rewritten.\n\n", sep = "")
+} else {
+  # Flagged auto-corrections first - portrait, 4-column layout via the shared
+  # render_sev_tables() (report_helpers.R).
+  if (has_adv) {
+    cat("\n\n## Automatic corrections (please verify)\n\n")
+    # The same words as above the app's findings (.ADJUSTED_MEANING).
+    cat("\\noindent \\textbf{Adjusted:} ", latex_escape_inline(.ADJUSTED_MEANING),
+        "\n\n", sep = "")
+    .cut_note(adv_cut)
+    render_sev_tables(advisories)
+  }
+
+  if (has_tx) {
+  # De-jargon helpers come from report_helpers.R (shared with the review
+  # workbook, so the PDF and the workbook stay word-for-word identical). The
+  # raw _TRANSFORMATIONS.csv keeps the original developer text.
+  stage_label       <- plain_stage_label
+  .plain_kind_label <- plain_kind_label
+  .plainify_note    <- plainify_transform_text
+
+  # The detailed value table is wide, so it gets its own landscape block.
+  # Per-stage tables are \subsubsection* under this \subsection* wrapper.
+  cat("\n\n\\begin{landscape}\n\n")
+  cat("\\subsection*{Detailed value standardisation}\n\n")
+  cat("\\noindent Some of the submitted values were standardised so ",
+      "they match the expected format. Each row below describes one kind of ",
+      "change (for example ``Yes $\\rightarrow$ YES''); \\texttt{n\\_affected} ",
+      "gives how many cells were changed; \\texttt{sample} lists a few row numbers ",
+      "so you can check the original data.\n\n", sep = "")
+
+  for (stg in unique(tx$stage)) {
+    sub <- tx[tx$stage == stg, , drop = FALSE]
+
+    # Sample (row indices) is omitted from the PDF - it's noisy and the
+    # per-dataset + batch CSVs (_TRANSFORMATIONS.csv) preserve it for
+    # curator forensics. Keeping the PDF to the 7 columns that answer
+    # "what was touched, how, and from what to what" keeps it legible.
+    display <- data.frame(
+      Sheet      = sub$sheet,
+      Column     = sub$column,
+      Kind       = .plain_kind_label(sub$kind),
+      Original     = .plainify_note(sub$original),
+      Standardized = .plainify_note(sub$canonical),
+      `n rows`     = sub$n_affected,
+      Note       = .plainify_note(sub$note),
+      check.names = FALSE,
+      stringsAsFactors = FALSE
+    )
+    # NA -> the no-value hyphen for display (as elsewhere in the Rmd).
+    for (j in seq_along(display)) {
+      v <- display[[j]]
+      if (is.character(v) || is.factor(v)) {
+        v[is.na(v)] <- .NO_VALUE
+        display[[j]] <- v
+      }
+    }
+
+    # LaTeX-escape every character cell AND insert \allowbreak{} after
+    # each underscore so long SCREAMING_SNAKE identifiers like
+    # VEGETATION_METADATA / MULTILAYER_VEGETATION wrap inside their
+    # fixed-width cells instead of overflowing. Kable gets escape=FALSE
+    # because the values are already LaTeX-ready. See
+    # latex_break_at_underscore() in report_helpers.R.
+    #
+    # Identifier-bearing columns (Sheet / Column / Original / Standardized)
+    # additionally get URL-style break hints (after `.` `-` `:` etc.) so
+    # DOT-separated submitter-form identifiers like MULTILAYER.VEGETATION
+    # also wrap. Note column stays underscore-only because it carries
+    # prose where breaking on every period would be ugly.
+    .ident_cols <- c("Sheet", "Column", "Original", "Standardized")
+    for (j in seq_along(display)) {
+      if (is.character(display[[j]])) {
+        display[[j]] <- latex_break_at_underscore(display[[j]])
+        if (names(display)[j] %in% .ident_cols) {
+          display[[j]] <- latex_break_at_url_delims(display[[j]])
+        }
+      }
+    }
+
+    kt <- knitr::kable(display, format = "latex", booktabs = TRUE,
+                       longtable = TRUE, linesep = "", escape = FALSE,
+                       col.names = gsub("_", " ", names(display)))
+    kt <- kableExtra::kable_styling(kt, font_size = 8,
+                                    latex_options = c("repeat_header"))
+    # Widths tuned for landscape (~23cm text width). Sheet widened to
+    # 3.5cm so long identifiers like VEGETATION_METADATA (18 chars with
+    # no natural break points) don't overflow into the Column cell.
+    kt <- kableExtra::column_spec(kt, 1, width = "3.5cm")  # Sheet
+    kt <- kableExtra::column_spec(kt, 2, width = "3.5cm")  # Column
+    kt <- kableExtra::column_spec(kt, 3, width = "1.8cm")  # Kind
+    kt <- kableExtra::column_spec(kt, 4, width = "3.5cm")  # Original
+    kt <- kableExtra::column_spec(kt, 5, width = "3.5cm")  # Canonical
+    kt <- kableExtra::column_spec(kt, 7, width = "5.0cm")  # Note
+
+    # Already inside the section-wide \begin{landscape} block, so
+    # pandoc treats this output as raw LaTeX. Use \subsection*{} (raw
+    # LaTeX heading) - markdown `## heading` would survive as literal
+    # `#` characters and crash xelatex. The label is escaped: the campaign
+    # label names the Raw_data_identifier, whose underscore stopped xelatex.
+    cat(sprintf("\n\\subsubsection*{%s}\n", latex_escape_inline(stage_label(stg))))
+    print(kt)
+    cat("\n")
+  }
+  cat("\n\\end{landscape}\n")
+  }
+}
+```
+
+```{r submitter-confirmations, results='asis'}
+# Section 6 - what the submitter confirmed in the submission app.
+#
+# This is the provenance record. If a submitter later disputes what was
+# published, this section shows the questions the app put to them and the
+# answers they gave, so an approved change can be told from an unrequested one.
+#
+# It ALWAYS emits, like sections 5 and 7: a missing section reads as "nothing was
+# asked", which is a different claim from "this did not come through the app".
+#
+# The app records what was ASKED. Whether a requested change was APPLIED is
+# resolved HERE, against the transformation log: several change paths are silent
+# no-ops when nothing matches, so the app cannot know the outcome, and a report
+# that asserts an unverified change is worse than one that says it cannot tell.
+cat("\n\n# 6. What you confirmed\n\n")
+
+confs <- params$submitter_confirmations
+# What was built with this report: a package only when one was. A report built
+# without one (a failing file, or the report and workbook only) says so.
+.built_what <- if (isTRUE(params$package_built)) "package" else "report"
+# An empty record in the app says only that: the report can be built from a
+# failing file with its questions still open ("Build the report and workbook
+# anyway"), so "nothing needed your confirmation" would not be known to be true.
+if (!length(confs) && isTRUE(params$in_app)) {
+  cat("No answers were recorded in the app before this ", .built_what,
+      " was built.\n\n", sep = "")
+} else if (!length(confs)) {
+  cat("No confirmations were recorded for this submission. This report was ",
+      "produced outside the submission app (for example by the curation team, ",
+      "with mebr directly), so there were no questions to answer.\n\n",
+      sep = "")
+} else {
+  fld <- function(e, nm) {
+    v <- e[[nm]]
+    if (is.null(v) || !length(v) || is.na(v[1])) "" else as.character(v[1])
+  }
+  cls <- vapply(confs, fld, character(1), "class")
+  # Every class has its block below (.RECORD_CLASSES). An entry of any other
+  # class would be left out of the record without a word, so the report stops
+  # instead.
+  unknown <- .record_unknown_classes(confs)
+  if (length(unknown))
+    stop(sprintf(paste("Section 6 has no block for the record class%s %s, so the",
+                       "record of answers would be incomplete. Add it to .RECORD_CLASSES",
+                       "and to section 6."),
+                 if (length(unknown) == 1L) "" else "es",
+                 paste(sprintf("'%s'", unknown), collapse = ", ")), call. = FALSE)
+  # A question that was not needed (every sensor height 0) is recorded, but it
+  # is no answer: with nothing else, the record says no answers were given.
+  answered <- any(cls != "not_needed")
+  if (!answered)
+    cat("No answers were recorded in the app before this ", .built_what,
+        " was built.\n\n", sep = "")
+
+  # Applied-or-not for a requested change, from the transformation log.
+  tx <- params$transformations
+  logged_stages <- if (is.data.frame(tx) && nrow(tx) && "stage" %in% names(tx))
+    unique(as.character(tx$stage)) else character(0)
+  applied_label <- function(stage) {
+    if (stage %in% logged_stages) "Applied"
+    else "No matching change was recorded"
+  }
+  # The bracket only where the entry names a stage the log can hold. A file's
+  # role in an upload of several files writes no log entry, so it has none:
+  # "[Applied]" beside it was tied to the transformation log by the block's
+  # own intro, and no log entry stood behind it.
+  outcome <- function(e) {
+    st <- fld(e, "stage")
+    if (nzchar(st)) paste(fld(e, "asked"), sprintf("[%s]", applied_label(st)))
+    else fld(e, "asked")
+  }
+
+  # Sub-block numbers are assigned as blocks are EMITTED, not fixed per category:
+  # an empty category is skipped, and a fixed numbering would leave visible gaps
+  # ("6.1" then "6.3") that read as a missing section.
+  sub_n <- 0L
+  blk <- function(idx, heading, lead, cols) {
+    if (!length(idx)) return(invisible(NULL))
+    sub_n <<- sub_n + 1L
+    cat(sprintf("\n## 6.%d %s\n\n", sub_n, heading))
+    cat(lead, "\n\n", sep = "")
+    df <- do.call(rbind, lapply(idx, function(i) {
+      e <- confs[[i]]
+      row <- data.frame(
+        Topic    = paste(c(fld(e, "topic"),
+                           if (nzchar(fld(e, "subject")))
+                             sprintf("(%s)", fld(e, "subject"))), collapse = " "),
+        Question = fld(e, "question"),
+        Answer   = fld(e, "answer"),
+        stringsAsFactors = FALSE)
+      if ("Outcome" %in% cols) row$Outcome <- outcome(e)
+      else row$Outcome <- fld(e, "asked")
+      # A quote opened with a straight ' is set as an opening quote
+      # (.pdf_open_quotes): LaTeX set it as a closing one.
+      for (j in names(row)) row[[j]] <- .pdf_open_quotes(row[[j]])
+      row
+    }))
+    names(df)[names(df) == "Outcome"] <-
+      if ("Outcome" %in% cols) "What we did" else "Outcome"
+    # The record is never cut: every answer row and every
+    # cell whole. The Metadata table's row cap and cell cut pointed to the
+    # review workbook and the metadata CSV, which do not hold it, and hid
+    # answers behind "... and N more rows".
+    render_meta_table(df, key_width = "3cm", wide_col_width = "4cm", font_size = 8,
+                      max_rows = Inf, cell_truncate_chars = Inf)
+  }
+
+  # The three blocks of answers to a choice all say "presented to you as a choice".
+  # The first block is titled "Changes you applied", no longer "Changes you
+  # chose".
+  blk(which(cls == "changed_on_request"), "Changes you applied",
+      paste("Each of these was presented to you as a choice, and this is the option",
+            "you picked. The bracketed note says whether a matching change is recorded",
+            "in the transformation log (section 5)."),
+      c("Outcome"))
+  blk(which(cls == "confirmed_our_change"), "Corrections you approved",
+      paste("These corrections were made automatically, and you confirmed",
+            "they are right before the", .built_what, "was built."),
+      character(0))
+  blk(which(cls == "confirmed_as_is"), "Findings you confirmed as correct",
+      paste("Each of these was presented to you as a choice, and you chose to leave",
+            "the data as you sent it. These values were",
+            if (.built_what == "package") "packaged unchanged." else "left unchanged."),
+      character(0))
+  # The answers that leave the fix to the file: a copied series "Yes, or not
+  # sure", a campaign "No", a unit "I don't know", the sensor heights "Not
+  # sure, or mixed".
+  blk(which(cls == "settle_in_file"), "Questions you chose to settle in your file",
+      paste("Each of these was presented to you as a choice, and you chose to correct",
+            "your file yourself. Nothing was changed for them in this report."),
+      character(0))
+  blk(which(cls == "scope"), "What you chose to build",
+      "The kind of output you asked for.", character(0))
+  blk(which(cls == "not_needed"), "Questions that were not needed",
+      paste("We did not ask you these, because no answer could have changed",
+            "your data."),
+      character(0))
+
+  # A record that holds only notes on what was built (the "anyway" note, the
+  # report-only note, the answers left unapplied) holds no answer to a question,
+  # so it ends as an empty record does, those rows still listed above it.
+  # The answer to the Major findings question and a
+  # coordinate decision are answers, though recorded under "What you chose to
+  # build" as their class says.
+  gave_answer <- any(cls != "not_needed" &
+                       !vapply(confs, .app_is_build_note, logical(1)))
+  if (answered && gave_answer)
+    cat("\nThese answers were given in the submission app before this ", .built_what,
+        " was built. Anything not listed here was not changed on your instruction.\n\n",
+        sep = "")
+  else if (answered)
+    cat("\nNo answers were recorded in the app before this ", .built_what,
+        " was built.\n\n", sep = "")
+}
+```
+
+```{r geo-notes, results='asis'}
+# Geolocation advisories - only points that triggered issues during
+# validate_geo() (out-of-range, lat/lon swap, country mismatch,
+# implausible CRS, spatial outliers). translate_errors()$notes is
+# already filtered to flagged points only; when no issues were found,
+# `params$geo_notes` is character(0) and we emit nothing (no empty
+# "Geolocation advisories" heading appears in the PDF).
+notes <- params$geo_notes
+# Section 7 ALWAYS emits - empty placeholder when there's nothing to
+# advise, otherwise the formatted advisories block. Same reasoning as
+# section 5: avoid a number jump for clean datasets.
+#
+# "No findings" is said only where the checks ran. When they stopped with an
+# error (an invalid country outline, for one) nothing was checked, and the
+# section used to say the coordinates had passed every check.
+geo_status <- params$geo_status
+# Some checks could not be run (a country outline that stopped with an error)
+# while the others ran: say which, whether or not the others found anything.
+# The names and order are the Locations tab's (.APP_GEO_CHECKS in app_server.R),
+# so a check carries one name wherever a submitter reads it.
+geo_check_names <- c(range = "coordinate range",
+                     crs_plausibility = "declared coordinate system (EPSG)",
+                     latlon_swap = "latitude / longitude orientation",
+                     country_match = "country match",
+                     spatial_outliers = "spatial consistency")
+geo_not_run <- unname(geo_check_names[intersect(names(geo_check_names),
+                                                 params$geo_not_run)])
+geo_partial_note <- if (identical(geo_status, "partial"))
+  paste0("Some of the location checks (",
+         if (length(geo_not_run)) paste(geo_not_run, collapse = ", ")
+         else "those against the country outlines",
+         ") could not be run on this dataset, so its coordinates have not ",
+         "been fully checked. Please look over your site locations yourself, ",
+         "for example on the map in section 3.")
+if (length(notes) == 0L) {
+  cat("\n\n# 7. Location checks\n\n")
+  if (identical(geo_status, "error")) {
+    cat("The location checks could not be run on this dataset, so its ",
+        "coordinates have not been checked. Please look over your site ",
+        "locations yourself, for example on the map in section 3.\n\n", sep = "")
+  } else if (!is.null(geo_partial_note)) {
+    cat(geo_partial_note, " The other location checks found nothing.\n\n",
+        sep = "")
+  } else if (identical(geo_status, "none")) {
+    cat("The location checks did not run: no sheet in this dataset has both ",
+        "a latitude and a longitude column.\n\n", sep = "")
+  } else {
+    cat("No location findings in this submission. The coordinates passed ",
+        "all location checks (", paste(geo_check_names, collapse = ", "),
+        ").\n\n", sep = "")
+  }
+} else {
+  cat("\n\n# 7. Location checks\n\n")
+  if (!is.null(geo_partial_note)) cat(geo_partial_note, "\n\n", sep = "")
+
+  # No map here on purpose: section 3 already carries a site map, and a second
+  # one in this section was judged redundant. The generator (plot_geo_advisory in
+  # report_plots.R) and its phase_report call site are still in place, so
+  # re-embedding it is a one-line change if the flagged-point view is wanted.
+  safe_notes <- sanitize(notes)
+
+  # Parse the structured text geo_to_notes() produces into
+  # labeled sub-sections. The producer emits a character vector
+  # shaped like:
+  #
+  #   == SECTION TITLE ==
+  #     <finding line 1>
+  #     <finding line 2>
+  #     Affected rows: 1, 2, 3 ... (N total)
+  #     Why: <explanation>
+  #     <why continuation>
+  #     Action: <remediation>
+  #   == NEXT SECTION ==
+  #     ...
+  #
+  # This chunk walks the character vector, classifies each
+  # indented content line (Finding / Affected rows / Why / Action /
+  # Note / bullet), and emits proper markdown - bold labels and
+  # flowing prose instead of a monospaced .txt dump.
+  #
+  # Fallback: if no "== TITLE ==" section markers are detected
+  # (shouldn't happen today but guards against future producer
+  # drift), fall back to the legacy verbatim-block rendering so
+  # the information is still visible even if poorly formatted.
+
+  section_hdr_rx <- "^\\s*==\\s.+\\s==\\s*$"
+  section_starts <- grep(section_hdr_rx, safe_notes)
+
+  if (length(section_starts) == 0L) {
+    # Unexpected structure - emit verbatim so content isn't lost.
+    cat("```\n")
+    cat(paste(safe_notes, collapse = "\n"))
+    cat("\n```\n")
+  } else {
+    section_ends <- c(section_starts[-1] - 1L, length(safe_notes))
+
+    # Sentence-case title map (matches the Section-7 subsection
+    # style). The five location checks take the Locations tab's names
+    # (geo_check_names above); EPSG stays uppercase.
+    title_map <- c(
+      "COUNTRY CODE FORMAT"       = "Country code format",
+      "CRS / EPSG MISMATCH"       = "Declared coordinate system (EPSG)",
+      "COORDINATE RANGE"          = "Coordinate range",
+      "LATITUDE / LONGITUDE SWAP" = "Latitude / longitude orientation",
+      "COUNTRY MATCH"             = "Country match",
+      "SPATIAL OUTLIERS"          = "Spatial consistency"
+    )
+
+    for (sec_idx in seq_along(section_starts)) {
+      title_raw <- sub("^\\s*==\\s*(.+?)\\s*==\\s*$", "\\1",
+                       safe_notes[section_starts[sec_idx]])
+      title_display <- if (title_raw %in% names(title_map)) {
+        unname(title_map[title_raw])
+      } else {
+        # Fallback: first-word-capitalised sentence case
+        paste0(toupper(substring(tolower(title_raw), 1, 1)),
+               substring(tolower(title_raw), 2))
+      }
+
+      cat(sprintf("\n## 7.%d %s\n\n", sec_idx, title_display))
+
+      body_range <- (section_starts[sec_idx] + 1L):section_ends[sec_idx]
+      body_lines <- safe_notes[body_range]
+      # Trim leading / trailing blank lines
+      nonblank <- which(nzchar(trimws(body_lines)))
+      if (length(nonblank) == 0L) next
+      body_lines <- body_lines[seq(min(nonblank), max(nonblank))]
+
+      # Classify lines by their in-text label or position. Why /
+      # Action / Note continuation lines have no label but are
+      # absorbed into the current state.
+      #
+      # "table_lines" holds lines that start with `|` (markdown-table
+      # rows), plus a "Specific mismatches:" header we emit verbatim
+      # as the country cross-tab section header. These are passed
+      # through untouched so pandoc renders the actual table.
+      finding_lines <- character(0)
+      rows_lines    <- character(0)
+      why_lines     <- character(0)
+      action_lines  <- character(0)
+      note_lines    <- character(0)
+      bullet_lines  <- character(0)
+      table_lines   <- character(0)
+      header_lines  <- character(0)   # "Specific mismatches:" and kin
+
+      state <- "finding"
+      for (ln in body_lines) {
+        trimmed <- trimws(ln)
+        if (!nzchar(trimmed)) next
+
+        if (grepl("^\\|", trimmed)) {
+          # Markdown table row - pass through verbatim, preserves the
+          # pandoc | separator | cells | structure.
+          state <- "table"
+          table_lines <- c(table_lines, trimmed)
+        } else if (grepl("^Specific mismatches:$", trimmed)) {
+          state <- "header"
+          header_lines <- c(header_lines, trimmed)
+        } else if (grepl("^Why:",                        trimmed)) {
+          state <- "why"
+          why_lines <- c(why_lines, sub("^Why:\\s*", "", trimmed))
+        } else if (grepl("^Action:",              trimmed)) {
+          state <- "action"
+          action_lines <- c(action_lines, sub("^Action:\\s*", "", trimmed))
+        } else if (grepl("^Note:",                trimmed)) {
+          state <- "note"
+          note_lines <- c(note_lines, sub("^Note:\\s*", "", trimmed))
+        } else if (grepl("^(Affected|Outside) rows:", trimmed)) {
+          state <- "rows"
+          rows_lines <- c(rows_lines,
+                          sub("^(Affected|Outside) rows:\\s*", "", trimmed))
+        } else if (grepl("^-\\s", trimmed)) {
+          bullet_lines <- c(bullet_lines, sub("^-\\s+", "", trimmed))
+        } else {
+          # Continuation of the current labeled block, or part of
+          # the finding prose.
+          switch(state,
+            finding = { finding_lines <- c(finding_lines, trimmed) },
+            why     = { why_lines     <- c(why_lines,     trimmed) },
+            action  = { action_lines  <- c(action_lines,  trimmed) },
+            note    = { note_lines    <- c(note_lines,    trimmed) },
+            rows    = { rows_lines    <- c(rows_lines,    trimmed) },
+            table   = { }    # blank lines after a table end the table
+          )
+        }
+      }
+
+      if (length(finding_lines) > 0L) {
+        cat("**Finding.** ", paste(finding_lines, collapse = " "),
+            "\n\n", sep = "")
+      }
+      if (length(rows_lines) > 0L) {
+        cat("**Affected rows:** ", paste(rows_lines, collapse = "; "),
+            "\n\n", sep = "")
+      }
+      if (length(table_lines) > 0L) {
+        cat(paste(table_lines, collapse = "\n"), "\n\n", sep = "")
+      }
+      if (length(header_lines) > 0L) {
+        # "Specific mismatches:" rendered as italicised sub-heading
+        # above the bullet list that follows.
+        cat("*", header_lines[1L], "*\n\n", sep = "")
+      }
+      if (length(bullet_lines) > 0L) {
+        for (b in bullet_lines) cat("* ", b, "\n", sep = "")
+        cat("\n")
+      }
+      if (length(why_lines) > 0L) {
+        cat("**Why.** ", paste(why_lines, collapse = " "),
+            "\n\n", sep = "")
+      }
+      if (length(action_lines) > 0L) {
+        cat("**Action.** ", paste(action_lines, collapse = " "),
+            "\n\n", sep = "")
+      }
+      if (length(note_lines) > 0L) {
+        cat("**Note.** ", paste(note_lines, collapse = " "),
+            "\n\n", sep = "")
+      }
+    }
+  }
+}
+```
+
+\newpage
+
+# 8. Detailed site metadata
+
+```{r meta-where, include=FALSE}
+# Where the full listing is. The report and workbook built in the app hold no
+# CSV files, so they point to the review workbook alone; a package (csv/) and a
+# batch run's output folder also hold the metadata CSV.
+.meta_csv <- !(isTRUE(params$in_app) && !isTRUE(params$package_built))
+```
+
+Each table below is derived from the `METADATA` sheet of the submission. Rows are deduplicated on the displayed columns so each table shows only unique combinations; the `META_ID` column lists the site identifier(s) sharing those values. Long tables are capped for readability, with a footer row pointing to the full listing in `r if (.meta_csv) "the review workbook and the metadata CSV" else "the review workbook"`.
+
+Coordinates are rounded to 2 decimals, and elevation and GPS accuracy to 1 decimal, for display.
+
+```{r meta-prep}
+M <- DF$METADATA
+if (is.null(M)) M <- data.frame()
+
+# Round coordinates for display.
+if ("LATITUDE"  %in% names(M)) M$LATITUDE  <- suppressWarnings(round(as.numeric(M$LATITUDE),  2))
+if ("LONGITUDE" %in% names(M)) M$LONGITUDE <- suppressWarnings(round(as.numeric(M$LONGITUDE), 2))
+
+# Round elevation + GPS accuracy for display too - the raw values carry
+# float noise like 3009.83050524999. Any value that is not a plain number
+# is left exactly as submitted so nothing is blanked; the full-precision
+# values remain in the review workbook and the metadata CSV.
+if ("ELEVATION" %in% names(M)) {
+  .en <- suppressWarnings(as.numeric(M$ELEVATION))
+  M$ELEVATION <- ifelse(is.na(.en), as.character(M$ELEVATION),
+                        as.character(round(.en, 1)))
+}
+if ("GPS_ACCURACY" %in% names(M)) {
+  .ga <- suppressWarnings(as.numeric(M$GPS_ACCURACY))
+  M$GPS_ACCURACY <- ifelse(is.na(.ga), as.character(M$GPS_ACCURACY),
+                           as.character(round(.ga, 1)))
+}
+
+# Sort by META_ID once, here, so every downstream section-7 table
+# inherits the order. Numeric sort when possible (treats "10" as
+# greater than "2"); falls back to character sort for non-integer IDs.
+if (nrow(M) > 0L && "META_ID" %in% names(M)) {
+  M <- M[order(suppressWarnings(as.integer(M$META_ID)), M$META_ID), , drop = FALSE]
+  rownames(M) <- NULL
+}
+```
+
+## 8.1 Location
+
+```{r meta-location, results='asis'}
+loc_cols <- c("META_ID", "LATITUDE", "LONGITUDE", "ELEVATION",
+              "COUNTRY_CODE", "EPSG", "GPS_ACCURACY")
+# Dedup by value, same as the other 7.x tables: sites that share the same
+# rounded location collapse to one row, with every META_ID listed.
+render_meta_table(dedup_by_values(pick_cols(M, loc_cols)), csv = .meta_csv)
+```
+
+## 8.2 Habitat & site
+
+```{r meta-habitat, results='asis'}
+hab_cols <- c("META_ID", "SITE_ID", "HABITAT_TYPE", "HABITAT_SUB_TYPE",
+              "SITE_COMMENTS")
+render_meta_table(dedup_by_values(pick_cols(M, hab_cols)), csv = .meta_csv)
+```
+
+## 8.3 Experiment
+
+### 8.3a Experiment - core
+
+```{r meta-experiment-core, results='asis'}
+exp_core_cols <- c("META_ID", "EXPERIMENTAL_MANIPULATION", "EXPERIMENT_CLIMATE",
+                   "EXPERIMENT_DESIGN", "EXPERIMENT_INSITU", "EXPERIMENT_CITIZENS")
+render_meta_table(dedup_by_values(pick_cols(M, exp_core_cols)), csv = .meta_csv)
+```
+
+### 8.3b Experiment - details
+
+```{r meta-experiment-details, results='asis'}
+exp_det_cols <- c("META_ID", "EXPERIMENT_DOI", "EXPERIMENT_COMMENT")
+render_meta_table(dedup_by_values(pick_cols(M, exp_det_cols)), csv = .meta_csv)
+```
+
+## 8.4 Logger
+
+### 8.4a Logger - identity
+
+```{r meta-logger-identity, results='asis'}
+log_id_cols <- c("META_ID", "LOGGER_BRAND", "LOGGER_TYPE",
+                 "LOGGER_SERIAL_NUMBER")
+render_meta_table(dedup_by_values(pick_cols(M, log_id_cols)), csv = .meta_csv)
+```
+
+### 8.4b Logger - details
+
+```{r meta-logger-details, results='asis'}
+log_det_cols <- c("META_ID", "LOGGER_AGE", "LOGGER_COMMENT")
+render_meta_table(dedup_by_values(pick_cols(M, log_det_cols)), csv = .meta_csv)
+```
+
+## 8.5 Sensor
+
+### 8.5a Sensor - identity
+
+```{r meta-sensor-identity, results='asis'}
+sen_id_cols <- c("META_ID", "SENSOR_CODE", "MICROCLIMATE_MEASUREMENT", "UNIT")
+render_meta_table(dedup_by_values(pick_cols(M, sen_id_cols)), csv = .meta_csv)
+```
+
+### 8.5b Sensor - placement
+
+```{r meta-sensor-placement, results='asis'}
+sen_pl_cols <- c("META_ID", "SENSOR_HEIGHT", "SENSOR_LENGTH",
+                 "SENSOR_SHIELDING", "SENSOR_SHIELDING_TYPE")
+render_meta_table(dedup_by_values(pick_cols(M, sen_pl_cols)), csv = .meta_csv)
+```
+
+### 8.5c Sensor - performance
+
+```{r meta-sensor-performance, results='asis'}
+sen_pf_cols <- c("META_ID", "SENSOR_ACCURACY", "TEMPORAL_RESOLUTION",
+                 "SENSOR_COMMENTS")
+render_meta_table(dedup_by_values(pick_cols(M, sen_pf_cols)), csv = .meta_csv)
+```
+
+## 8.6 Temporal
+
+```{r meta-temporal, results='asis'}
+tmp_df <- M
+tmp_df$START_DATE <- compose_date(M, "START_DATE_YEAR", "START_DATE_MONTH", "START_DATE_DAY")
+tmp_df$END_DATE   <- compose_date(M, "END_DATE_YEAR",   "END_DATE_MONTH",   "END_DATE_DAY")
+tmp_cols <- c("META_ID", "START_DATE", "END_DATE", "TIMEZONE", "TIME_DIFFERENCE")
+render_meta_table(dedup_by_values(pick_cols(tmp_df, tmp_cols)), csv = .meta_csv)
+```
+
+## 8.7 Status, licence and comments
+
+```{r meta-status, results='asis'}
+st_cols <- c("META_ID", "SOILTEMP_UPDATE", "STATUS_TIMESERIES",
+             "STATUS_SPECIES_DATA", "SURVEY_ID", "SPECIES_COMPOSITION",
+             "SPECIES_TRAIT", "LICENCE", "COMMENT")
+render_meta_table(dedup_by_values(pick_cols(M, st_cols)), csv = .meta_csv)
+```

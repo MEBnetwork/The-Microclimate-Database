@@ -1,0 +1,235 @@
+---
+title: "Microclimate DataBase (MDB) - Submission Rejected"
+output:
+  pdf_document:
+    latex_engine: xelatex
+header-includes:
+  - \usepackage{booktabs}
+  - \usepackage{longtable}
+  - \usepackage{array}
+  - \usepackage{multirow}
+  - \usepackage{wrapfig}
+  - \usepackage{float}
+  - \usepackage{colortbl}
+  - \usepackage{tabu}
+  - \usepackage{threeparttable}
+  - \usepackage{threeparttablex}
+  - \usepackage{makecell}
+  - \usepackage{xcolor}
+  - \usepackage{framed}
+  # Coloured block for the status banner.  Red background, full width.
+  - \definecolor{rejectbg}{RGB}{255,235,235}
+  - \definecolor{rejectfg}{RGB}{145,30,30}
+  - \definecolor{forwardbg}{RGB}{240,245,255}
+  - \definecolor{forwardrule}{RGB}{60,90,160}
+  # `shadecolor` is consumed by the `snugshade*` environment from the
+  # `framed` package - it must be defined BEFORE the environment opens.
+  - \definecolor{shadecolor}{RGB}{240,245,255}
+params:
+  diagnostic: NA
+  # The MDB team's address, from render_rejection_report(). NA falls back to the
+  # address in effect in the knitting process.
+  contact: !r NA_character_
+  # TRUE when the submission app built this report (.mdb_submitter_app()): its
+  # reader is the submitter, so it says what stopped their file and what to do,
+  # with no curator notes and no email to forward. FALSE for a batch run, which
+  # is written for the curator who passes the news on.
+  in_app: FALSE
+  # The entries of the app's record a rejected file can carry: which copy of a
+  # sheet given twice was used (render_rejection_report).
+  submitter_confirmations: !r list()
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = FALSE, message = FALSE, warning = FALSE)
+```
+
+```{r helpers, include=FALSE}
+# Helper functions come from the mebr package namespace, injected into this
+# knit environment by render_report.R; no source() needed.
+```
+
+```{r data}
+diag <- params$diagnostic
+# The "reach out to us" line below names this address, never a literal one.
+contact <- if (.mdb_contact_ok(params$contact)) params$contact else .mdb_contact()
+in_app <- isTRUE(params$in_app)
+```
+
+\begin{center}
+\colorbox{rejectbg}{%
+  \parbox{\dimexpr\linewidth-2\fboxsep\relax}{%
+    \centering
+    \color{rejectfg}\Large\bfseries
+    SUBMISSION REJECTED - correct your file and upload it again\\[0.3em]
+    \normalsize\mdseries
+    Dataset: \texttt{`r sanitize(diag$identifier)`}\hspace{1em}
+    Generated: `r format(diag$detected_at, "%Y-%m-%d %H:%M %Z")`
+  }%
+}
+\end{center}
+
+\vspace{1em}
+
+
+```{r submitter-body, results='asis'}
+# Built in the submission app, for the submitter who uploaded the file: what
+# stopped it, what a file needs, and what to do now. The reasons are the
+# submitter-facing ones, the same words the batch run's forwardable box gives.
+# (A plain `if`, not an `eval` chunk option: knitr::purl, which a test uses to
+# read the templates, cannot evaluate an option that needs `in_app`.)
+if (in_app) {
+  cat("# 1. What stopped your file\n\n")
+  if (length(diag$reasons_submitter)) {
+    cat("We could not process your file:\n\n")
+    cat("\\begin{itemize}\n")
+    for (msg in diag$reasons_submitter) cat(sprintf("\\item %s\n", msg))
+    cat("\\end{itemize}\n\n")
+  } else {
+    cat("We could not process your file, and could not tell the exact problem ",
+        "automatically. This usually means the timeseries table could not be read ",
+        "(for example, its measurement value columns were not found) or a required ",
+        "sheet is missing.\n\n", sep = "")
+  }
+  cat("## The sheets we found in your file\n\n")
+  render_rejection_sheets_table(diag$sheets_present)
+  cat("## What a file needs\n\n",
+      "A file we can process has at least:\n\n",
+      "- A **Metadata** sheet (any sheet whose name contains *metadata*, but not ",
+      "*vegetation metadata*).\n",
+      "- A **People** sheet (any sheet whose name contains *people*).\n",
+      "- At least one **timeseries** sheet: a sheet with both a ",
+      "**Raw\\_data\\_identifier** column and a **Time** column (such as *Time*, ",
+      "*Time (24h)* or *Time (UTC)*) next to its measurements. The sheet can have any ",
+      "name.\n\n",
+      "The Vegetation metadata, Vegetation data and Species details sheets are ",
+      "optional.\n\n", sep = "")
+  cat("# 2. What to do next\n\n")
+  # A split upload whose timeseries was left out is rejected for having none;
+  # the upload panel says the same before the check.
+  if ("missing_timeseries" %in% diag$reason_codes)
+    cat("If your timeseries is in a separate file, upload it together with this ",
+        "one.\n\n", sep = "")
+  # No sentence sends the submitter to the MDB team here, as the page offers the
+  # templates and its own contact details. The footer below keeps its contact line.
+  # No full stop after the address: a trailing dot ends up in the link, and
+  # \url{} ends the link at the slash.
+  cat("Please correct your file and upload it again. The submission template, ",
+      "with every required sheet, can be downloaded from ",
+      "\\url{https://meb-network.com/how-to-submit-data/}\n\n", sep = "")
+}
+```
+
+```{r curator-notes, results='asis'}
+# Everything from here to the footer is the batch run's version, for the
+# curator who passes the news on.
+if (!in_app) {
+  cat("# 1. Curator notes\n\n",
+      "This submission could not be processed. The reasons are listed below, ",
+      "followed by an inspection of what the submitter actually provided.\n\n",
+      "## Rejection reasons\n\n", sep = "")
+  codes  <- diag$reason_codes
+  reasns <- diag$reasons_curator
+  if (length(codes) == 0) {
+    cat("*No specific rejection reasons recorded; this may indicate an unexpected internal state.*\n\n")
+  } else {
+    for (i in seq_along(codes)) {
+      cat(sprintf("- **%s**: %s\n",
+                  sanitize(codes[i]), sanitize(reasns[i])))
+    }
+    cat("\n")
+  }
+  cat("## Sheets present in the submission\n\n")
+  render_rejection_sheets_table(diag$sheets_present)
+  cat("## What a valid submission requires\n\n",
+      "A processable MDB submission must contain at minimum:\n\n",
+      "- A **Metadata** sheet (any sheet whose name contains *metadata*, ",
+      "case-insensitive - but not *vegetation metadata*).\n",
+      "- A **People** sheet (any sheet whose name contains *people*).\n",
+      "- At least one **timeseries** sheet, identified by *column signature* (must ",
+      "contain both a **Raw\\_data\\_identifier** column and a **Time**-like column ",
+      "such as *Time*, *Time (24h)*, *Time (UTC)*, etc.). The sheet name itself is ",
+      "unconstrained - sensor-named or logger-named sheets work fine as long as the ",
+      "columns are present.\n\n",
+      "Optional sheets (Vegetation metadata, Vegetation data, Species details) are ",
+      "not required for assembly, though their absence is reported separately ",
+      "during the check.\n\n",
+      "\\vspace{0.5em}\n\n",
+      "# 2. Forwardable summary\n\n",
+      "The text inside the box below can be copied into an email to the submitter.\n\n",
+      "\\vspace{0.5em}\n\n", sep = "")
+}
+```
+
+```{r forwardable-box, results='asis'}
+# Box content is raw LaTeX (not markdown) because pandoc treats content
+# inside `\begin{snugshade*}` opaquely. Bullets come pre-formatted from
+# build_rejection_diagnostic() so the bullet text and the reason-code
+# vocabulary live in one place.
+if (!in_app) {
+salutation <- if (!is.null(diag$first_name_guess) && nzchar(diag$first_name_guess)) {
+  sprintf("Hi %s,", diag$first_name_guess)
+} else {
+  "Hi,"
+}
+
+cat("\\setlength{\\fboxsep}{8pt}\n")
+cat("\\begin{snugshade*}\n\n")
+cat(salutation, "\n\n")
+# An empty itemize crashes LaTeX ("missing \item"), which happens when no
+# specific reason was resolved (e.g. a timeseries with the required columns but
+# no value columns fails assembly without a named rejection reason). Only open
+# the list when there is at least one reason; otherwise give a generic but
+# actionable explanation.
+if (length(diag$reasons_submitter)) {
+  cat("Thank you for your data submission. Unfortunately, the file you sent could not be processed automatically. Specifically:\n\n")
+  cat("\\begin{itemize}\n")
+  for (msg in diag$reasons_submitter) {
+    cat(sprintf("\\item %s\n", msg))
+  }
+  cat("\\end{itemize}\n\n")
+} else {
+  cat("Thank you for your data submission. Unfortunately, the file you sent could not be processed. We could not identify the exact problem automatically, which usually means the timeseries table could not be read (for example, its measurement value columns were not found) or a required sheet is missing.\n\n")
+}
+cat("Please correct your file using the submission template (see \\url{https://meb-network.com/how-to-submit-data/}), which includes the required sheets, and upload it again. Both long-format timeseries (a single value column with sensor identity in \\textbf{Raw\\_data\\_identifier}) and wide-format timeseries (one value column per sensor, e.g.\\ TMS-4 \\textbf{T1}/\\textbf{T2}/\\textbf{T3}/\\textbf{moisture}) are accepted. If you need a copy of the submission template or have questions about how to restructure your data, please reach out to us at ", latex_mailto(contact), " or simply by replying to this email.\n\n", sep = "")
+cat("Best regards,\n\n")
+cat("[Your name]\n")
+cat("\\end{snugshade*}\n")
+}
+```
+
+```{r submitter-confirmations, results='asis'}
+# The answers a rejected file can carry, given on the upload panel before the
+# check: which copy of a sheet given twice was used, and what each file of an
+# upload of several files is. In the words of the normal report's record (its
+# section 6), under the same heading. Nothing when neither was asked. An opening quote is set
+# as one (.pdf_open_quotes).
+confs <- params$submitter_confirmations %||% list()
+if (length(confs)) {
+  cat("# 3. What you confirmed\n\n")
+  cat("\\begin{itemize}\n")
+  for (e in confs)
+    cat(sprintf("\\item %s\n", latex_break_at_underscore(.pdf_open_quotes(
+      paste(sanitize(e$topic), "\u00b7", sanitize(e$asked))))))
+  cat("\\end{itemize}\n\n")
+}
+```
+
+\vspace{0.5em}
+
+\noindent\rule{\textwidth}{0.4pt}
+
+```{r footer, results='asis'}
+# The closing line: who made this report and whom to ask. In the app that is
+# the MDB team, at the address every other place gives.
+cat("\\small\\itshape\n")
+if (in_app) {
+  cat("This report was made automatically by the MDB submission app. If you ",
+      "think your file was rejected in error, contact the MDB team at ",
+      latex_mailto(contact), ".\n", sep = "")
+} else {
+  cat("This rejection report was generated automatically with mebr. The ",
+      "detection criteria mirror those of the BEXIS submission interface; if you ",
+      "believe the rejection is in error, please contact the curator.\n", sep = "")
+}
+```

@@ -1,0 +1,29 @@
+meta:
+  name: MEB Network
+
+color:
+  palette:
+    navy: "#0F4476"
+    green: "#89BF47"
+  # Body text is a readable dark ink. The light MEB green is not used for text,
+  # because it has poor contrast on white; app_ui.R uses it only for the logo,
+  # lines and backgrounds (e.g. the line under the navbar). Navy is the main
+  # colour of buttons, links and headings.
+  foreground: "#1A2A38"
+  background: "#FFFFFF"
+  primary: navy
+
+typography:
+  # Both fonts ship with the package (inst/app/fonts) and are added to the page
+  # in app_ui.R, so the app never needs to reach a font server. "system" tells
+  # the theme not to fetch them from anywhere; it only uses the family names.
+  fonts:
+    - family: Montserrat
+      source: system
+    - family: Libre Baskerville
+      source: system
+  base:
+    family: Montserrat
+  headings:
+    family: Libre Baskerville
+    color: navy

@@ -1,408 +1,213 @@
-# MEBR Application – Deployment and Installation Guide
+# 1-Data-control: the mebr app (version 0.9.103)
 
-## 1. Overview
+## Introduction
 
-This repository provides the deployment instructions and configuration information for the **MEBR application** (version `v0.9.103`).
+The mebr app checks and prepares a microclimate data submission for upload to BEXIS, from where it is pulled into the Microclimate DataBase (MDB). A submission is based on the MDB submission template (an Excel or ODS file, or the same tables as parquet or csv files). Data are loaded into the app, which then checks that the required tables are complete and in agreement with each other, that the submitted values are plausible and within reason, and that they meet the MDB quality criteria. Whenever potential problems are found, the app reports on them with suggestions as to how they can be fixed. Whenever a decision is required from the submitter/curator, an in-app question is shown. Upon receiving a 'Pass' (i.e., the dataset can be sent to BEXIS/MDB), the app builds the submission package ready for BEXIS. The package comprises a PDF report, a review workbook (.xlsx) and an encrypted .zip that guards the data against accidental changes before being pulled by the MDB. The back-end is an R package (`mebr`) with a Shiny front-end. The Shiny interface is not required to run the data pipeline, but allows for user interaction which the pure R pipeline is not built for.
 
-The application is distributed as a pre-built Docker image, allowing it to be deployed on any machine with Docker installed, without requiring a separate installation of R, the application dependencies, or the geospatial libraries.
+## Steps to submission
 
-The application allows users to upload, validate, and process data submissions, and subsequently generate submission packages containing the processed data and associated reports.
+The pipeline is made up of six steps, run in the following order (`R/phases.R`, composed in `R/run_pipeline.R`).
 
-### Distribution files
+- **Load:** Reads the submitted files, removes the submission template's instruction and example rows, and groups the sheets by dataset identifier. To compare the original and the corrected data (e.g., column names, values), a copy of the original data is retained in memory as long as the app session remains active.
+- **Clean:** Prior to checking, the submitted data is standardized and cleaned. Missing-value entries are converted to `NA`, broken characters are repaired (often happens due to encoding issues), category values and logger types are standardized, dates and times are recovered from Excel cells wherever possible, empty rows are left out and metadata rows that are exact copies are merged.
+- **Validate:** Data are checked and flagged for issues (expected columns and values, cross-references between sheets, coordinates, time series, sensor heights and lengths, habitat, ...). Based on the flags, a dataset is assigned a verdict: Pass, Fail, or Rejected when the data cannot be put together at all (e.g., a missing Metadata sheet without which the submission cannot proceed). Some issues can be resolved in-app through interactive questions the submitter can answer, after which the relevant checks run again. The provided answers are used to write data into the final file.
+- **Assemble:** Puts each dataset into the table structure expected by the MDB, which includes turning the time series from wide to long format and adding missing schema columns.
+- **Export:** Writes the encrypted archive and generates a per-sheet plain CSV copy of the cleaned data with a README. The encrypted archive is built ONLY for a dataset that received the 'Pass' verdict.
+- **Report:** Generates plots and figures, writes the PDF report, and makes an annotated review workbook (.xlsx), which highlights all cells that require further attention.
 
-**Docker image:**
+In the Shiny app, the "Check my submission" button runs the first three steps. The app stops in between to report on its findings. Then a "Build submission package" button appears, and pressing it continues from the saved state of the submitted data with the final three processing steps. In case a dataset does not receive a 'Pass' verdict, the same button shows "Build report and workbook" instead, which gives the report and the review workbook, but no submission package.
 
-- SHA-256 checksum: `82f0f35c181c6d1328fcdeaefd71939d482828af30dda46f032020dbc1aa1692`
-- Image size: approximately 1.8 GB.
-- Image tag: `mebr-app:d4736e0`.
+Each finding (the error flags) has a specific code (e.g., `TS_VALUE_CONFLICT`) and a severity. A **Critical** finding blocks the submission package, i.e., the dataset gets the verdict Fail, and no archive can be built. **Major** and **Minor** findings are reported, but do not prevent the archive from being built. **Adjusted** means a data point was changed by the app (e.g., a coordinate or rows it omitted). Many fixes run automatically when the transformation is reasonably safe to make, or once a submitter confirmed a change in the app. The app always reports on such changes so the submitter can check and verify them. Adjusted values are intended to be informational and advisory, and do not prevent data from being submitted. The codes, severities and their explanations are defined in `R/flags.R`.
 
----
+## Running the Shiny app
 
-## 2. Docker image contents
+A Docker Desktop (docker.com) installation is required (and needs to be running). The image is available on the GitHub container registry, with about 1.9 GB to download and ~7.6 GB on disk once pulled. To download and start the app:
 
-The Docker image contains the complete runtime environment and all components required to run the application.
-
-### Base environment
-
-| Component | Version / Description |
-|---|---|
-| Base image | `rocker/geospatial:4.4.1` |
-| Operating system | Ubuntu 22.04.5 LTS |
-| R | 4.4.1 |
-| GDAL | 3.4.1 |
-| GEOS | 3.10.2 |
-| PROJ | 8.2.1 |
-| Pandoc | 3.5 |
-| RStudio Server | Included in the base image (not used by the application) |
-
-The image also includes the general R packages provided by the base image, as well as the additional R packages required by MEBR.
-
-### Application components
-
-The image contains:
-
-- Installed MEBR application (`v0.9.103`).
-- R code backend.
-- PDF report templates.
-- Column schema workbooks defining accepted columns and values.
-- Application logo and colour settings.
-- Lookup tables, including country elevations, time zones, and habitat types.
-- A simulated example input file.
-- LaTeX and ZIP utilities required for PDF report generation and downloadable archives.
-- Application startup configuration.
-
-The application starts on port `8080`.
-
----
-
-## 3. System requirements
-
-The following resources are recommended for deployment.
-
-| Resource | Requirement |
-|---|---|
-| Container runtime | Docker |
-| CPU | Minimum 4 cores |
-| Memory | Recommended 32 GB RAM |
-| Disk space | Approximately 50 GB free |
-| Application port | 8080 (HTTP) |
-| Log directory | `/logs` inside the container |
-
-### Memory requirements
-
-Memory consumption depends on the size and complexity of the uploaded files.
-
-- Small files typically require less than 1 GB.
-- Larger files may require 10–25 GB or more.
-- Each validation or processing task runs in its own process. Consequently, concurrent large tasks have additive memory requirements.
-
-Before processing a submission, the application estimates its expected memory requirements and displays a warning when necessary.
-
-A container memory allocation of 32 GB is recommended. Additional memory may be beneficial for larger submissions.
-
-**Note:** The current deployment configuration is designed for a single VM. Horizontal scaling across multiple VMs is not currently supported by the provided setup.
-
----
-
-## 4. Installation and deployment
-
-### 4.1. Load the Docker image
-
-Download the Docker image and place it in the deployment directory.
-
-Load the image using:
-
-```bash
-docker load -i mebr-app_d4736e0.tar.gz
+```
+docker run --rm -p 8080:8080 --platform linux/amd64 ghcr.io/mebnetwork/mebr-app:0.9.103
 ```
 
-### 4.2. Configure the environment
+To build the image yourself from this folder instead (this takes 20-30 minutes the first time), open a terminal in this folder and run:
 
-Copy the environment template:
-
-```bash
-cp settings.env.template settings.env
+```
+docker build --platform linux/amd64 -t mebr-app .
 ```
 
-Edit `settings.env` if any application settings need to be customized.
+Then use `mebr-app` instead of `ghcr.io/mebnetwork/mebr-app:0.9.103` in the commands of this README. The image you build always matches the code in this folder.
 
-See [Section 5 – Configuration](#5-configuration) for details.
+Once the Shiny app is active, the terminal shows "Listening on http://0.0.0.0:8080". You can then access the app via http://localhost:8080 (or from whichever port you opened the app) in a browser. Press Ctrl+C in the terminal to terminate the app.
 
-### 4.3. Define the application startup command
+The `--platform linux/amd64` flag lets a Mac (Apple silicon) run the image through emulation. On non-mac machines this setting is simply ignored. If port 8080 is already taken, use for example `-p 8081:8080` and open http://localhost:8081.
 
-Define the R startup command:
+The image does not require an internet connection once it has been pulled. Encryption of the submission archive requires a key, which is a placeholder in this repository. In practice, this means that data processed via the repository cannot be imported into the database unless the correct passphrase has been defined. The check and the report are not affected.
 
-```bash
-RCMD="options(mebr.preflight_budget_gib = 32, mebr.temp_sweep_min_age_min = 0); mebr::mdb_run_app(host = '0.0.0.0', port = 8080, launch.browser = FALSE)"
+## Walk-through
+
+The file `inst/extdata/ExamplePass.xlsx` is a small made-up dataset built to illustrate how the app works.
+
+1. Open the page.
+2. Upload `ExamplePass.xlsx` and press **Check my submission**. After several seconds, the verdict should show **Pass** with no Critical findings.
+3. To build the submission package, answer the question about the Major findings with **Build as it is**, and on the Review tab answer "What unit are your sensor heights in?" with **Centimetres**.
+4. Press **Build submission package**. After a few seconds the app offers the download `ExamplePass-submission.zip`.
+
+## Running tests
+
+The tests are written to verify that the app behaves and works as designed, and as described in this README. They are available in the source code (`tests/testthat`). To run them with the image, open a terminal in the source folder (the one with `DESCRIPTION`) and run, on Linux, Mac or in Windows PowerShell:
+
+```
+docker run --rm --platform linux/amd64 -v "${PWD}:/pkg" -w /pkg/tests/testthat --entrypoint Rscript ghcr.io/mebnetwork/mebr-app:0.9.103 -e "pkgload::load_all('/pkg', helpers = FALSE); Sys.setenv(NOT_CRAN = 'true'); testthat::test_dir('.', load_package = 'none')"
 ```
 
-This command:
+This mounts the source folder into the container, loads the package from that folder, and runs the full suite of tests. The image only provides R and the packages the code needs. The whole suite takes about 1 hour to finish (on a machine with 16 GB of memory). To run one test file, add `filter = 'ts-conflict-sheets'` (for example) to the `test_dir()` call.
 
-- Sets the memory budget for an individual data check to 32 GiB.
-- Removes leftover temporary files from previous runs when the application starts.
-- Starts the MEBR application on port `8080`.
-- Makes the application accessible from within the Docker network.
-- Prevents automatic browser launching.
+## Deployment
 
-The temporary-file cleanup setting is appropriate for a deployment running a single application instance.
+The commands above run the app for one person, on their own computer. The same image can also run on a server, to offer the app to others as a web service. What is needed around it depends on the host, but these points apply to any setup:
 
-### 4.4. Start the Docker container
+- The app serves plain HTTP on port 8080 and has no sign-in of its own. A public service therefore needs a web server in front of it (a reverse proxy, e.g., Caddy or nginx) that provides the HTTPS address and, if access must be limited, the sign-in.
+- Memory is the main requirement. A large submission has been observed to use about 25 GB during a check, so we advise at least 32 GB, and more when several people use the app at the same time. A memory limit on the container (`docker run --memory`) prevents one large submission from taking down the whole server.
+- The settings of a hosted app are the arguments of `mdb_run_app()` (see `?mdb_run_app`): the upload limit (`max_upload_mb`, 100 MB by default), the contact address shown to submitters (`contact`), the time limit of a single run (`max_run_minutes`), and how long a finished check is kept in memory for the build (`resume_idle_minutes`). To change them, replace the image's start command, for example:
 
-Run the following command:
-
-```bash
-docker run -d \
-  --name mebr-app \
-  --restart unless-stopped \
-  -p 127.0.0.1:8080:8080 \
-  --memory=32g \
-  --memory-swap=32g \
-  --env-file settings.env \
-  -v mebr-logs:/logs \
-  mebr-app:d4736e0 \
-  R -q -e "$RCMD"
+```
+docker run --rm -p 8080:8080 --platform linux/amd64 --env-file mebr.env ghcr.io/mebnetwork/mebr-app:0.9.103 R -q -e "mebr::mdb_run_app(host = '0.0.0.0', port = 8080, launch.browser = FALSE, max_upload_mb = 200)"
 ```
 
-#### Explanation of the Docker parameters
+- The passphrase of the encrypted archive is set with `MEBR_BEXIS_PASSPHRASE`, preferably in a file passed with `--env-file` as above, so that it does not end up in the shell history.
+- Uploaded files and results are kept only in temporary folders, which are removed when the session ends.
 
-| Parameter | Description |
-|---|---|
-| `-d` | Runs the container in detached mode. |
-| `--name mebr-app` | Assigns the container the name `mebr-app`. |
-| `--restart unless-stopped` | Automatically restarts the container unless it has been explicitly stopped. |
-| `-p 127.0.0.1:8080:8080` | Publishes port 8080 on the host's loopback interface only. |
-| `--memory=32g` | Limits container memory to 32 GB. |
-| `--memory-swap=32g` | Prevents additional swap allocation beyond the configured memory limit. |
-| `--env-file settings.env` | Loads the application environment variables. |
-| `-v mebr-logs:/logs` | Mounts a persistent Docker volume for application logs. |
-| `mebr-app:d4736e0` | Specifies the Docker image and version tag. |
+Our own hosting notes are available on request from meb-network@outlook.com.
 
-**Important:** The application is bound to the host's loopback interface. It should therefore be accessed through a web server configured as a reverse proxy (see [Section 6](#6-web-server-and-reverse-proxy)).
+## Source folder structure
 
-### 4.5. Verify the application startup
+- `R/` stores the R code of the mebr package: the scripts for each step (load, clean, validate, assemble, export, report), the checks, the finding codes (`flags.R`) and the Shiny app itself (`app_*.R`).
+- `man/` holds the help pages of the public functions (e.g., `?mdb_run_app`).
+- `inst/app/` holds the app's styling (`_brand.yml`), its logo and its fonts.
+- `inst/report/` contains the R Markdown templates for the PDF validation report and the rejection report, with the `assets/` folder holding the lookup tables that the clean step and the checks use (e.g., the country elevations and the logger types).
+- `inst/extdata/` holds the column schema of the template (`columns_v3.xlsx`) and the example file (`ExamplePass.xlsx`).
+- `tests/` holds the test suite (`tests/testthat`).
 
-Wait a few seconds after starting the container, then inspect its logs:
+The `R/` folder has no subdirectories, so the list below groups its files by the step they belong to. Each step starts from its own function in `phases.R`, from `phase_load()` to `phase_report()`.
 
-```bash
-docker logs mebr-app
-```
+- **Running the R pipeline:** `run_pipeline()` in `run_pipeline.R` takes the settings checked by `mdb_config()` (`config.R`) and runs the six pipeline steps chronologically: all at once, or only load, clean and validate when `validate_only = TRUE` (the default behaviour for the Shiny app). On a re-check, after the submitter has answered questions in the app and pressed Apply, it writes those answers (such as confirmed units, licences and sensor heights) into the data between clean and validate. It does this with the `.apply_*()` functions in `run_pipeline.R`, except `.apply_campaign_split()`, which is in `campaign_split.R`. `run_revalidate()` re-checks from the state left by the earlier cleaning step, so a submitter can answer a question without the need to re-read files, and `run_build()` builds from the saved state of the last check. Most changes to the data are recorded with `record_transformation()` in `transformation_log.R`. The load step drops empty rows and columns, the submission template's instruction row and rows of free-text notes without recording them.
+- **Load:** `phase_load()` reads the files, removes the template's instruction and example rows and groups the sheets by dataset identifier, based on the functions stored in `ingest.R`. The rule that recognises a row as one of the template's own example rows is in `template_rows.R`, and the rows it compares against are in `template_rows_data.R`.
+- **Clean:** `phase_clean()` sequentially makes the data uniform, from missing-value codes and broken characters to dates, times and coordinates, using functions that are mostly in the `clean_*.R` and `canonicalise_*.R` files. Two checks on the time series also run here rather than in validate: the check of the time steps in `cadence_probe.R` and, as the last part of clean, the check for two different values of one sensor at the same moment in `ts_conflict_step.R`. Validate only reports on what these two latter checks found.
+- **Validate:** `phase_validate()` runs the checks and compiles the results into flags/findings, together with two additional time series findings from the previous clean step. Most checks have a `validate_*.R` file of their own, but the check of the Metadata dates against the measurements is in `clean_dates.R`. The questions that are shown in the app (for a submitter to change or confirm something) are stored in several places (e.g., licence questions from `validate_licence.R`, the height, unit and campaign questions from `detect_height.R`, `detect_unit.R` and `campaign_split.R`). Finally, `translate_errors.R` translates the findings into the structure read by the report and export steps, marking each dataset that has at least one Critical finding. `phase_validate()` then gives each dataset the verdict `PASS` or `FAIL`, and `.reject_unassemblable_verdicts()` in `rejection_diagnostic.R` sets `REJECTED` for a dataset that cannot be assembled.
+- **Assemble:** `phase_assemble()` calls `assemble_bexis_batch()` in `assemble_bexis.R`, where `assemble_bexis()` puts each dataset into the table structure that MDB is built upon, with the time series in long form. A dataset that cannot be assembled leads to a rejection report.
+- **Export:** Using `export_bexis.R`, `phase_export()` writes the unencrypted R data file (`.rds`) and the encrypted archive of each dataset that receives the 'Pass' verdict, except in a build that only makes the report and the review workbook. Then, with `export_canonical_data.R`, it saves the plain CSV copies and a short `_README.txt` for every assembled dataset, regardless of the verdict.
+- **Report:** `phase_report()` draws the plots with `report_plots.R` and uses `render_report.R` to make the PDF validation report (or the rejection report, with help from `rejection_diagnostic.R`). Most of the functions required to run the report templates are in `report_helpers.R`. `render_report.R` writes each dataset's transformations log (`<id>-transformations.csv`). `review_workbook.R` generates the review workbook. `build_submission_bundles.R` gathers the submission package of each dataset that passes, and `.app_zip_download()` in `app_backend.R` then zips it for download.
+- **The Shiny app:** `mdb_run_app()` in `app_run.R` starts the app, `app_ui.R` holds the interface and `app_server.R` the required logic. The other `app_*.R` files are helper files. A separate background R session is started by `ensure_worker()` in `app_server.R` for each Shiny session (one browser tab), so the app stays responsive while checks or builds are being run. Without this separate worker, a run would occupy the app's own R process and the page would freeze until completion.
 
-A successful startup should end with a message similar to:
+## Code glossary
 
-```text
-Listening on http://0.0.0.0:8080
-```
+The code comments use some internal jargon, which we explain below.
 
-The application should then be accessible locally through:
+### The app and how it runs
 
-```text
-http://localhost:8080
-```
+**`rv`:** The one `shiny::reactiveValues()` object of a Shiny session, made at the top of `app_server()`. It holds all the bookkeeping of a given run in progress (process, run folder, log, clocks, errors), as well as the on-screen results from the previous run (verdicts, findings, previews, download pointers), a list of the questions presented to the submitter (the `*_detections` fields), the submitter's own answers and decisions, a step-back history allowing the user to return to a previous state of the dataset, and the record of answers. The validated data itself is not on `rv`; it stays in the worker ready to be processed.
 
-In the production deployment, users should access it through the configured HTTPS web server.
+**Check and build:** These are the two 'runs' a submission goes through. The check ("Check my submission", mode `"validate"`) runs the load, clean and validate phases and gives the verdict, the findings and the questions. The build (mode `"generate"`: "Build submission package" on a pass, "Build report and workbook" otherwise) then assembles, exports and reports, and produces the files to download.
 
----
+**Worker:** One background R instance per Shiny session (`callr::r_session`, started by `ensure_worker()`) that runs every check and build. This makes the page stay responsive, and prevents a crash or a cancel from taking the app down. It keeps the last check's state in its own memory (`.mdb_state`, and the end-of-clean state `.mdb_clean`), so a build or a re-check can pick up from that point.
 
-## 5. Configuration
+**Resume:** A build that starts from the (previous) state left by the last check (`run_build()`), or a re-check that starts from the end of the clean step (`run_revalidate()`), instead of doing a full run. Both refuse with a `mebr_cannot_resume` condition when something the kept state depends on has changed since the check, for example the uploaded files, or a coordinate correction confirmed after the check. The app then defaults to running the pipeline in full.
 
-Application settings are defined in `settings.env`, based on the supplied `settings.env.template`.
+**Peek:** A quick look at an uploaded file before any check takes place (`.app_peek_file()`). It only reads the sheet names and headers, the SheetName column of a parquet, and a few rows of each optional sheet to see whether it is empty, and to tell whether the required Metadata, People and timeseries parts are there. In the app it runs in a short-lived process of its own (at most two at once), which is also responsible for computing the file's fingerprint (see below) and making the memory estimate (to trigger a warning if a very large file is about to be processed).
 
-All environment variables are optional and have defaults.
+**Run reference and fingerprint:** The reference (`MDB-YYYYMMDD-HHMMSS-xxxx`) is made once per upload and is carried by every log line of that upload's runs, as well as by the error report. The fingerprint is the first 12 hex characters of the SHA-256 of the file's bytes. The reference can be used to inform the MDB team about an error, and lets us search the server log for it.
 
-| Variable | Description |
-|---|---|
-| `MEBR_BEXIS_PASSPHRASE` | Passphrase used for the encrypted submission package. Its purpose is to prevent accidental modification or tampering with data after processing. |
-| `MEBR_APP_LOG_FILE` | Optional file receiving application log entries, e.g. `/logs/mebr-app.log`. This allows logs to persist when the container is replaced. |
-| `MEBR_TEMP_ROOT` | Root directory for temporary files. Default: `/tmp/mebr`. |
-| `MEBR_APP_YOUR_FILE` | Controls the availability of the corresponding application feature. |
-| `MEBR_APP_TS_PLOTS_AT_CHECK` | Controls the availability of time-series plots during the checking process. |
-| `MEBR_APP_ASYNC_PEEK` | Enables asynchronous file inspection for memory estimation. This runs in a separate short-lived process to keep the application responsive for other users. |
+**Banner:** The status box displayed at the top of the window, which shows the verdict, the counts of findings by severity, and the build buttons together with any question that is awaiting a submitter's response or action.
 
-The last three settings allow certain application features to be enabled or disabled without rebuilding the Docker image.
+### Findings and the verdict
 
-The supplied defaults can generally be retained unless specific deployment requirements dictate otherwise.
+**Flag and finding:** A problem found by one of the data checks, which is made with `make_flag()` and named with a code such as `TS_VALUE_CONFLICT`. "Flag" is the word used in code, while "finding" is what's used in the Shiny front-end. Every code, with its severity, explanation and advice, is defined once in `.FLAG_GLOSSARY` in `R/flags.R`.
 
----
+**Severity:** One of Critical, Major, Minor or Adjusted (`.SEVERITY_LEVELS`, written in uppercase in the engine and in titlecase in the app and in `_FLAGS.csv`). Only a Critical finding can lead to a fail, while Major and Minor findings are reported and are advisory. The Adjusted label means that a data point was changed either by the app or after in-app confirmation by the submitter, which we record for transparency and provenance.
 
-## 6. Web server and reverse proxy
+**Verdict:** The outcome per dataset, which follows from the findings and their severities. The verdict is set at the end of validate, and results in `FAIL` when there is at least one Critical finding, `PASS` otherwise. `REJECTED` occurs when the data cannot be assembled at all (no timeseries, or a timeseries without value columns, missing metadata), and `UNKNOWN` when the findings of a dataset could not be compiled. `UNKNOWN` means an error occurred in the app itself. A build writes its files under `PASS/`, `FAIL/` or `REJECTED/` folders named after the verdict, in the app as in a batch run.
 
-The MEBR application communicates over plain HTTP and does not provide HTTPS encryption itself.
+**`CHECK_NOT_RUN`:** The Critical finding a check gives when it stopped with an error, so a file that was not fully checked cannot pass. An error caught in any step is also written to the log as a `[mebr-check]` line.
 
-For a public deployment, it is therefore recommended to place a web server in front of the Docker container.
+**`_FLAGS.csv`:** The table of every finding of a run, one row per dataset, sheet, severity, code, column and detail, written by both the check and the build. The app reads its findings from this file, and it is built from the same findings the PDF and the review workbook show.
 
-The web server should:
+### Questions and answers
 
-1. Handle HTTPS connections and manage the SSL/TLS certificate.
-2. Forward incoming requests to the application on `127.0.0.1:8080`.
-3. Ensure that the Docker application port is not directly accessible from the public internet.
+**Question cards and detections:** A question the app presents to the submitter for them to decide, drawn from what the check detected (the `rv$*_detections` fields). These questions cover the unit of a group of sensors, the unit of the sensor heights, a missing height, a height on the wrong side of the surface, the licence, the DOI, a logger used in several campaigns, two sensors with the same readings, and the type of a sheet or a duplicate sheet. Most of them are on the Review tab (internal value `"Verify"`, input ids `verify_*`), while the coordinate decisions are on the Locations tab (internal value `"Geolocation"`), the Major findings question ("Build as it is" or correct the file first) is in the banner, and "which copy?" for a sheet given twice is asked on the upload panel before the check.
 
-### Reverse proxy requirements
+**Copies:** The word is used for two different things. A sheet given twice (`sheet_copies`) is the same sheet in two uploaded files, and the submitter picks which copy to use. Copied series (`TS_DUPLICATE_SERIES`, `dup_series_*`) are two sensors with the same readings, and the submitter can answer that a pair is not a copy.
 
-The web server configuration must support the following:
+**Staged, held and applied answers:** An answer is staged when the submitter has chosen it but not yet pressed Apply. Apply then acts on everything that was staged in one go, and the answer becomes a decision on `rv`. Some answers change no data and are only held on `rv` until the build. These are the answer that the heights are in centimetres, a sheet kept as it was named at data upload, a height confirmed as recorded, and the DOI answer. Applied answers accumulate across Applies (`rv$unit_answers`, `rv$licence_answers`, ...), because an answered question is no longer detected on the next check.
 
-| Requirement | Description |
-|---|---|
-| HTTPS | TLS termination should be handled by the web server. |
-| WebSockets | WebSocket connections must be supported to maintain user sessions. |
-| Upload size | Allow uploads of at least 100 MB. The application itself rejects larger files. |
-| Request timeouts | Allow sufficiently long read and idle timeouts. Processing large files can take several minutes without sending data. A timeout of approximately 60 minutes is recommended. |
-| Session persistence | Use a single application instance or sticky sessions. A user's session is maintained within a single container, so requests belonging to that session must consistently reach the same instance. |
+**Apply and re-check:** The Review tab's single button (`input$verify_apply`). It turns the staged answers into decisions, adds them to the record of answers, saves a step-back point and runs the check again with every decision so far (`launch_run("validate")`). The swap and "already WGS84" decisions from the Locations tab are not handled by Apply: they are kept until the build, which applies them in its clean step. Restoring dropped decimals is the exception: it takes effect on Apply, and the file is then checked again from the start.
 
----
+**Step back:** Each Apply, and each build, saves a snapshot of the results and decisions on screen in `rv$history` (`.APP_STATE_SNAPSHOT_FIELDS`, `.APP_DECISION_FIELDS`), so "Undo" restores the previous point at once without a new run. It also drops the worker's kept state, so the next build runs in full.
 
-## 7. Customizing application limits
+**How answers reach the data:** Every applied answer goes as an argument of `mdb_config()` (`unit_answers`, `sheet_drop`, `sensor_height_convert`, and so on) into each later re-check and into the build. The coordinate decisions are applied inside clean, and the others are written in after clean and before validate, except the answer that two sensors are not copies, which validation reads without changing the data. Each change is written to the transformations log.
 
-Several application parameters can be adjusted to match the available server resources and deployment requirements.
+**Repairs and the decimal restoration:** Some values we repair automatically in clean and report as Adjusted, such as a coordinate whose decimal separator was lost and that then lands in the declared country (decimal repair). The app only proposes changes that are at best a guess, and applies them after the submitter confirms. These are the latitude/longitude swap, the "already WGS84" fix, the decimal restoration of projected coordinates (`rv$decimal_restore`), moving a height to the other side of the surface, and converting all heights from metres or millimetres.
 
-The following values represent the current recommended defaults:
+**Record of answers:** What the submitter was asked and what they answered, built up step by step in `rv$confirmations`, since the inputs are reset after each Apply. The build hands it to the report (`mdb_config(submitter_confirmations = )`), which prints it as "What you confirmed" and checks each requested change against the transformations log, and the Review tab shows it once a build is done. It is included in the PDF, but not in the encrypted archive.
 
-| Parameter | Default | Description |
-|---|---:|---|
-| `mebr.preflight_budget_gib` | 32 GiB | Memory budget for an individual data check. Should correspond to the container memory limit. |
-| `max_upload_mb` | 100 MB | Maximum permitted upload size. |
-| `mebr.app_peek_max_concurrent` | 2 | Maximum number of simultaneous file-inspection operations. |
-| `max_run_minutes` | 45 minutes | Maximum execution time for a check or submission-package build. |
+### The data and its cleaning
 
-These parameters are configured in the R startup command (`RCMD`).
+**Phases:** The six steps in `R/phases.R`, run in order by `run_pipeline()`: `phase_load` reads the files and removes the template's rows, `phase_clean` makes the values uniform, `phase_validate` runs every check and decides the verdict, `phase_assemble` builds the MDB table structure (the timeseries from wide to long), `phase_export` writes the archive and the CSV copies, and `phase_report` writes the plots, the PDFs and the review workbook.
 
-### Example: Deployment with 64 GB memory
+**Dataset and `id`:** One submission as handled by the pipeline, keyed by its identifier. A workbook is read as one dataset, named after the file, and flat files named `<Type>_<id>` (for example `TIMESERIES_<id>.parquet`) are read as sheets of that dataset. In the app, every upload is saved (temporarily, as long as the session is active) under the confirmed submission id before a run.
 
-For a server with additional memory resources, the configuration can be adjusted as follows:
+**`state`, `norm` and `norm_orig`:** `state` is the list the phases pass on, each adding its own fields. `state$norm$data[[id]][[sheet]]` holds the sheets as cleaning ('normalizing') rewrites them; `norm_orig` is a copy taken after the template's rows are removed and before any other change, and the review workbook is written from it.
 
-```bash
-RCMD="options(mebr.preflight_budget_gib = 64, mebr.temp_sweep_min_age_min = 0, mebr.app_peek_max_concurrent = 2); mebr::mdb_run_app(host = '0.0.0.0', port = 8080, launch.browser = FALSE, max_upload_mb = 100, max_run_minutes = 45)"
-```
+**Canonical form:** The one standard spelling the schema expects for a value or a column name (for example `CC0` for "CC-Zero"); to canonicalise is to rewrite to it. Data is read leniently but rewritten strictly, and every such change goes into the transformations log.
 
-The corresponding Docker memory limit must also be updated:
+**Schema and vocabulary:** The schema is `inst/extdata/columns_v3.xlsx`, read by `parse_schema()`, which gives for each sheet and column a validation type (`LEVELS`, `BINOMIAL`, `RANGE`, `YEAR`, `NUMERIC`, `EMAIL`, `ORCID`, `DOI`, or `NO_CONTROL` for none) and a severity. For `LEVELS` and `BINOMIAL` columns it also lists the allowed values, which is what we call the vocabulary. Clean first rewrites known variants and aliases (`.LEVEL_ALIASES`) to an allowed value, so validate flags only values that are really not allowed or cannot be interpreted as an alias (`SCHEMA_LEVELS_VIOLATION`).
 
-```bash
---memory=64g --memory-swap=64g
-```
+**Instruction row and example rows:** The submission template comes with an instruction row under the header and filled-in example rows. Load removes the instruction row (matched against the template's instruction text), sparse rows of prose notes, and rows equal cell for cell to one of the template's example rows. The removed example rows are reported as Adjusted (`TEMPLATE_EXAMPLE_ROWS_REMOVED`).
 
-**Important:** The memory budget and Docker memory limit should be configured consistently. The available memory must also account for the application itself and concurrent processing tasks.
+**NA sentinels:** Text that stands for a missing value (`"NA"`, `"N/A"`, `"#N/A"`, `"NaN"`, `"NULL"`, `"None"` and their case variants; `.NA_SENTINELS`). The first clean step turns them into a real `NA`, so later checks skip those cells. A bare `"NA"` is kept in a country-code column, where it is the code of Namibia. Timeseries sheets of 10,000 rows or more are not scanned, because their reading columns hold numbers and cannot contain such text; smaller sheets, timeseries included, are all scanned.
 
-The upload-size setting must be consistent with the upload limit configured on the reverse proxy.
+**Ghost rows and columns:** Load drops every row and column that is entirely empty (`clean_ghosts()`). In clean, an `NA_*` ghost row is a timeseries row whose Raw_data_identifier starts with `NA_` (left by a wide-to-long conversion where the base identifier was missing), has no year, month or day, and contains no reference to a Metadata row. Only rows that meet all three of these conditions are removed. The next step leaves out timeseries rows that hold a sensor name and nothing else, and reports them as Adjusted.
 
----
+**Default fills:** Clean fills three kinds of blanks where the answer is apparent: an entirely empty People link (`META_ID`, `SURVEY_ID`) becomes the range of all Metadata rows, empty vegetation and trait availability cells (`SPECIES_COMPOSITION`, `SPECIES_TRAIT`) become `NO`, and an empty `SENSOR_SHIELDING` becomes `NO` where a shield is not applicable (e.g., a sensor below the soil surface). Each fill is written to the transformations log, and the People link fill is also reported as Adjusted.
 
-## 8. Application testing
+**Raw_data_identifier (RDI):** The identifier of one logger or sensor series. A Metadata row names the RDI it describes and the timeseries rows link to the same RDI; the cross-reference check makes sure the two agree in both directions.
 
-After deployment, the application can be tested using the supplied simulated example file, `ExamplePass.xlsx`.
+**`META_ID`:** The identifying number of a Metadata row. A People row links a person to Metadata rows through its `META_ID` cell, written as numbers or ranges such as `1-80`; clean renumbers duplicated META_IDs where that is safe and fills or recovers the People links.
 
-### 8.1. Open the application
+**`clim_ts_values`:** A column in the template's long timeseries layout. Each sensor series then has its own RDI, while the wide layout gives the time series sheet one measurement column per sensor.
 
-Navigate to the application through the configured web server.
+### The outputs
 
-Check that the application footer displays:
+**Review workbook:** The file `<id>_for_review.xlsx` holds the submitter's own sheets as they were initially submitted, each row with two added columns, `_FLAGS_` and `_MAX_SEVERITY_`, which are coloured by severity, plus a Summary sheet and a glossary of the findings that came up. 
 
-```text
-v0.9.103
-```
+**Transformations log:** Every change the pipeline makes to the data (a renamed column, a coerced value, a removed row, a derived date, a reprojection, an applied answer) is recorded with `record_transformation()`, with the value before and after transformation. It is written per dataset as `<id>-transformations.csv`, per run as `_TRANSFORMATIONS.csv`, and printed in the PDF.
 
-### 8.2. Validate the example submission
+**PDF report:** The file `<id>-report.pdf` is the validation report rendered from `inst/report/pipeline_report.Rmd`, which shows the verdict, the findings, figures, the transformations, the record of answers and the location checks. A rejected dataset gets `<id>_REJECTED.pdf` from `rejection_report.Rmd` instead. The PDF report also holds the details for the BEXIS submission form, such as the authors grouped by role, the DOI, and a suggested title and abstract.
 
-1. Upload `ExamplePass.xlsx`.
-2. Click **Check my submission**.
-3. Wait for the validation process to complete.
+**Submission package:** For a dataset that receives the 'Pass' verdict, the build gathers these files in a `submission/` folder: the PDF report, the review workbook, the encrypted archive, a copy of each input file used and the per-sheet CSV files (`build_submission_bundles()`); the app offers a download for this package named `<id>-submission.zip`. Any other build offers `<id>-report-and-workbook.zip` (or `<id>-report.zip` when there is no workbook).
 
-### 8.3. Build a submission package
+**Encrypted archive:** This is the file (named `<id>-BEXIS.zip` in the submission package) that will be stored on BEXIS and pulled into the MDB platform. It holds the dataset in the `FULL.OUTPUT` structure required for MDB (`DATA`, `REPORT`, `ERRORS`), saved as an R data file, encrypted with AES-256-CBC under the SHA-256 of a passphrase, and zipped. It is built only for a `PASS` and not for a report-only build. Without the passphrase (`MEBR_BEXIS_PASSPHRASE`) a placeholder key is used, and MDB will be unable to import and open the archive.
 
-To test the package-generation functionality:
+## Known issues
 
-1. When asked about the Major findings, select **Build as it is**.
-2. Navigate to the **Review** tab.
-3. Select **Centimetres** for the sensor heights.
-4. Click **Build submission package**.
-5. Wait for the package to be generated.
-6. Confirm that the application offers the generated package for download.
+The main issues we are aware of in this version are listed in [KNOWN_ISSUES.md](KNOWN_ISSUES.md). These are bugs or gaps in the app's current capabilities that can let wrong or unchecked data reach the database, or cause silent data loss. We are still developing the app and plan to fix as many of them as possible in later releases.
 
-A successful test confirms that the application can validate an input file, process the submission, generate the PDF report, and produce a downloadable submission package.
+## Licence
 
-### 8.4. Verify application logs
+The code is released under the MIT licence, with copyright held by the MEB Network (see `LICENSE`).
 
-The application log is stored in the configured location:
+The MEB Network logo is not covered by the MIT licence.
 
-```text
-/logs/mebr-app.log
-```
+The habitat classes come from the IUCN Habitats Classification Scheme, version 3.1 (iucnredlist.org). The source of this and every other lookup table is given in `inst/report/assets/README.md`.
 
-After a successful test, the log should contain:
+The country elevation and time zone abbreviation tables in `inst/report/assets/` are taken from Wikipedia and are available under the Creative Commons Attribution-ShareAlike 4.0 licence, not the MIT licence. Their exact sources are listed in that file as well.
 
-- One `[mebr-peek]` entry, corresponding to the asynchronous file inspection and memory estimation.
-- Two `[mebr-run]` entries associated with the same `ref=` identifier.
+The app includes two fonts in `inst/app/fonts`: Montserrat and Libre Baskerville. Both are available under the SIL Open Font License, version 1.1, and the licence texts are included next to the font files.
 
-These entries provide a basic indication that the file inspection, validation, and package-generation workflows have executed successfully.
+## Authors
 
-The logs contain one line per event, including:
+- Rémy Beugnon
+- Bedassa Chenaka
+- Stijn Van de Vondel (maintainer, meb-network@outlook.com)
+- Jonas Lembrechts
 
-- A reference identifier.
-- The processing verdict.
-- Execution time.
-- Memory usage.
+## Acknowledgements
 
-They do not contain filenames or uploaded data.
-
----
-
-## 9. Updating the application
-
-New application versions are distributed as updated Docker images.
-
-To update an existing deployment:
-
-1. Obtain the new Docker image.
-2. Load the new image:
-
-```bash
-docker load -i mebr-app_NEW_VERSION.tar.gz
-```
-
-3. Remove the existing container:
-
-```bash
-docker rm -f mebr-app
-```
-
-4. Start the new container using the same `docker run` command, updating the image tag to match the new version.
-
-For example:
-
-```bash
-mebr-app:NEW_VERSION
-```
-
-The named Docker volume `mebr-logs` persists independently of the container, so application logs remain available after container replacement.
-
-The existing `settings.env` file can also be reused, unless the new application version introduces additional configuration requirements.
-
----
-
-## 10. Troubleshooting
-
-### Application does not start
-
-Inspect the container logs:
-
-```bash
-docker logs mebr-app
-```
-
-Check that the image was loaded correctly, the startup command is valid, and the required resources are available.
-
-### Application is not accessible
-
-Verify that the container is running:
-
-```bash
-docker ps
-```
-
-Check that port `8080` is correctly published and that the reverse proxy forwards requests to the correct address.
-
-### Processing fails due to memory limitations
-
-Check the available container memory and the configured `mebr.preflight_budget_gib` value.
-
-Large submissions and concurrent processing tasks may require additional memory.
-
-### Uploads fail
-
-Check the upload-size restrictions configured both in the application and in the reverse proxy.
-
-The web server must allow uploads of at least 100 MB.
-
-### User session is interrupted
-
-Verify that WebSockets are enabled and that the reverse proxy has sufficiently long connection and idle timeouts.
-
-Also ensure that requests from the same user session consistently reach the same application instance.
-
----
-
-## 11. Support and further information
-
-The Docker image and configuration provided with this repository are intended to facilitate deployment in an existing server infrastructure.
-
-Deployment parameters can be adjusted to meet specific infrastructure, security, and resource requirements.
-
-For questions, deployment assistance, or modifications needed to accommodate a particular server environment, please contact the application maintainer.
+The first prototype was built together by the authors. Much of the current code was written with the help of an AI coding assistant (Claude, by Anthropic), under the direction of Stijn Van de Vondel, who developed, reviewed and tested it. The authors take full responsibility for the code.

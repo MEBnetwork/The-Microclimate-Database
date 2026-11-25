@@ -1,0 +1,80 @@
+Package: mebr
+Title: Check Microclimate Data Submissions and Package Them for BEXIS
+Version: 0.9.103
+Authors@R: c(
+    person("Rémy", "Beugnon", role = "aut"),
+    person("Bedassa", "Chenaka", role = "aut"),
+    person("Stijn", "Van de Vondel", email = "meb-network@outlook.com", role = c("aut", "cre")),
+    person("Jonas", "Lembrechts", role = "aut"))
+Description: A data pipeline that validates microclimate data submissions and
+    packages the accepted data into an encrypted archive. These data are
+    submitted to the BEXIS repository. The app loads a submission, cleans and
+    standardises it, runs a series of checks to ensure the submitted data
+    comply with the MDB's data quality criteria, assembles the processed data
+    to be loaded into the BEXIS repository and, subsequently, the MDB
+    database, and renders a per-dataset PDF validation report along with an
+    annotated review workbook. The core pipeline is argument-driven so that it
+    can be run as a batch, or be embedded in a Shiny front-end.
+License: MIT + file LICENSE
+Encoding: UTF-8
+Depends:
+    R (>= 4.1.0)
+Imports:
+    arrow,
+    base64enc,
+    cowplot,
+    data.table,
+    digest,
+    dplyr,
+    future,
+    future.apply,
+    ggplot2,
+    ggrepel,
+    ggspatial,
+    ggtext,
+    grDevices,
+    grid,
+    htmltools,
+    htmlwidgets,
+    kableExtra,
+    knitr,
+    leaflet,
+    openssl,
+    openxlsx,
+    parallel,
+    plotly,
+    png,
+    readODS,
+    readr,
+    readxl,
+    rmarkdown,
+    rnaturalearth,
+    rnaturalearthdata,
+    sf,
+    stats,
+    terra,
+    tidyr,
+    tools,
+    utils,
+    writexl
+Suggests:
+    brand.yml,
+    bslib (>= 0.9.0),
+    callr,
+    DT,
+    pdftools,
+    plotbiomes,
+    ps,
+    ragg,
+    rnaturalearthhires,
+    shiny,
+    testthat (>= 3.0.0),
+    zip
+Remotes:
+    valentinitnelav/plotbiomes,
+    ropensci/rnaturalearthhires
+Roxygen: list(markdown = TRUE)
+RoxygenNote: 7.3.2
+SystemRequirements: pandoc (for R Markdown report rendering); a LaTeX engine
+    with xelatex, e.g. TinyTeX (for the PDF report); a zip tool (R_ZIPCMD,
+    e.g. Info-ZIP) for the encrypted BEXIS archive

@@ -1,0 +1,59 @@
+abbrev,offset_hours,notes
+UTC,0,Coordinated Universal Time (the canonical reference)
+GMT,0,Greenwich Mean Time = UTC+0 by convention
+EST,-5,Eastern Standard Time (North America)
+EDT,-4,Eastern Daylight Time (North America)
+CST,-6,Central Standard Time (NA). NB ambiguous: also China Standard Time (UTC+8) and Cuba (UTC-5). Pipeline treats CST as North America; flag any non-NA submitter manually.
+CDT,-5,Central Daylight Time (North America)
+MST,-7,Mountain Standard Time (North America)
+MDT,-6,Mountain Daylight Time (North America)
+PST,-8,Pacific Standard Time (North America)
+PDT,-7,Pacific Daylight Time (North America)
+AKST,-9,Alaska Standard Time
+AKDT,-8,Alaska Daylight Time
+HST,-10,Hawaii Standard Time
+AST,-4,Atlantic Standard Time (Caribbean / Maritime Canada)
+ADT,-3,Atlantic Daylight Time
+NST,-3.5,Newfoundland Standard Time
+NDT,-2.5,Newfoundland Daylight Time
+WET,0,Western European Time
+WEST,1,Western European Summer Time
+BST,1,British Summer Time. NB also Bangladesh Standard Time (UTC+6); pipeline treats BST as European.
+CET,1,Central European Time
+CEST,2,Central European Summer Time
+EET,2,Eastern European Time
+EEST,3,Eastern European Summer Time
+MSK,3,Moscow Standard Time
+JST,9,Japan Standard Time
+KST,9,Korea Standard Time
+HKT,8,Hong Kong Time
+SGT,8,Singapore Time
+ICT,7,Indochina Time
+WIB,7,Western Indonesian Time
+WITA,8,Central Indonesian Time
+WIT,9,Eastern Indonesian Time
+GST,4,Gulf Standard Time
+AEST,10,Australian Eastern Standard Time
+AEDT,11,Australian Eastern Daylight Time
+ACST,9.5,Australian Central Standard Time
+ACDT,10.5,Australian Central Daylight Time
+AWST,8,Australian Western Standard Time
+NZST,12,New Zealand Standard Time
+NZDT,13,New Zealand Daylight Time
+CHAST,12.75,Chatham Standard Time
+CHADT,13.75,Chatham Daylight Time
+BRT,-3,Brasília Time
+BRST,-2,Brasília Summer Time
+ART,-3,Argentina Time
+CLT,-4,Chile Standard Time
+CLST,-3,Chile Summer Time
+COT,-5,Colombia Time
+ECT,-5,Ecuador Time. NB also Eastern Caribbean Time (UTC-4); pipeline treats ECT as Ecuador.
+PET,-5,Peru Time
+UYT,-3,Uruguay Time
+SAST,2,South Africa Standard Time
+EAT,3,East Africa Time
+WAT,1,West Africa Time
+CAT,2,Central Africa Time
+SST,-11,Samoa Standard Time
+FJT,12,Fiji Time

@@ -1,0 +1,2 @@
+pattern,canonical,description
+^TMS([5-9]|\d\d+)$,TMS4,"TMS5 and above are not real TOMST product models. TOMST's microclimate family is TMS1, TMS2, TMS3 (legacy generations) and TMS4 (current; plus the TMS-4 Extreme variant) -- those four are valid LOGGER_TYPE values and are preserved untouched. A suffix of 5 or more is almost always Excel fill-down auto-incrementing a ""TMS4"" cell into a TMS5, TMS6, ... series, or a per-device identifier that belongs in LOGGER_CODE, not LOGGER_TYPE; fold it to TMS4."

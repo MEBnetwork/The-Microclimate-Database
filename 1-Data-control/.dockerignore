@@ -1,0 +1,15 @@
+# Keep the build context small and clean (version-control data, IDE state and any
+# local build or output artefacts do not belong in the image).
+.git
+.Rproj.user
+*.Rproj
+output/
+.Rhistory
+.RData
+**/*.Rcheck/
+revdep/
+
+# Not read by the app at run time, so not part of an image: the test suite and its
+# fixtures. Only the package itself, the Dockerfile and this file are needed to
+# build the image.
+tests/

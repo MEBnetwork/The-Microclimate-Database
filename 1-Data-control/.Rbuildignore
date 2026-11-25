@@ -1,0 +1,8 @@
+^LICENSE\.md$
+^.*\.Rproj$
+^\.Rproj\.user$
+^\.git$
+^output$
+^Dockerfile$
+^\.dockerignore$
+^KNOWN_ISSUES\.md$
