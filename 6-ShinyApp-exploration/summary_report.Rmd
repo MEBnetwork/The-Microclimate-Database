@@ -1,81 +1,87 @@
 ---
 title: "The Microclimate DataBase (MDB) data control"
-output: 
+output:
   pdf_document:
-    dev: png
+    latex_engine: xelatex
 params:
-  peoplename: NULL
-  surname: NULL
-  email: NULL
-  projectname: NULL
-  projectsummary: NULL
-  choiceconcoor: NULL
-  continent: NULL
-  country: NULL
-  alt: NULL
-  lat: NULL
-  long: NULL
-  expname: NULL
-  manip: NULL
-  insitu: NULL
-  climvarmanip: NULL
-  citizens: NULL
-  sitname: NULL
-  habitat: NULL
-  logbrand: NULL
-  logtype: NULL
-  logage: NULL
-  logshield: NULL
-  loghomeshield: NULL
-  climvar: NULL
-  accuracy: NULL
-  tempres: NULL
-  sensheight: NULL
-  sensrange: NULL
-  daterangets: NULL
-  licts: NULL
-  sampmeth: NULL
-  multilayers: NULL
-  plotsize: NULL
-  daterangeveg: NULL
-  licveg: NULL
-  queryloc: NULL
-  queryexp: NULL
-  querysit: NULL
-  querylog: NULL
-  queryts: NULL
-  queryveg: NULL
-  tableloc: NULL
-  tableexp: NULL
-  tablesit: NULL
-  tablelog: NULL
-  tablets: NULL
-  tableveg: NULL
+  continent: null
+  country: null
+  site: null
+  exp_filter: null
+  logger_filter: null
+  ts_filter: null
+  veg_filter: null
+  lat_range: null
+  lon_range: null
+  alt_range: null
+  tempres: null
+  daterangets: null
+  manip: null
+  insitu: null
+  varmanip: null
+  citizens: null
+  agelog: null
+  shield: null
+  climacc: null
+  sensheight: null
+  sensrange: null
+  licts: null
+  tableloc: null
+  tableexp: null
+  tablesit: null
+  tablelog: null
+  tablets: null
+  tableveg: null
 ---
 
 ```{r setup, include=FALSE}
-pdf.options(useDingbats = T)
-knitr::opts_chunk$set(echo = F)
-knitr::opts_chunk$set(message = F)
-knitr::opts_chunk$set(warning = F)
+knitr::opts_chunk$set(echo = FALSE, message = FALSE, warning = FALSE)
+show_value <- function(x) {
+  if (is.null(x) || length(x) == 0 || all(is.na(x))) return("Not specified")
+  x <- as.character(x)
+  x <- x[!is.na(x) & nzchar(x)]
+  if (!length(x)) "Not specified" else paste(x, collapse = ", ")
+}
+report_tables <- list(
+  Locations = params$tableloc,
+  Sites = params$tablesit,
+  Experiments = params$tableexp,
+  Loggers = params$tablelog,
+  `Time series metadata` = params$tablets,
+  `Vegetation surveys` = params$tableveg
+)
 ```
 
-```{r}
-set.seed(66)
-# library(maptools)
-# library(sf)
-# library(plotbiomes)
-# library(tidyverse)
-# library(rnaturalearth)
-# library(rnaturalearthdata)
-DF = params$DF
-report = params$report
+Report generated: `r Sys.Date()`
+
+## Filtered data overview
+
+```{r counts, results='asis'}
+for (name in names(report_tables)) {
+  x <- report_tables[[name]]
+  cat("- **", name, ":** ", if (is.null(x)) 0 else nrow(x), " records\n", sep = "")
+}
 ```
 
-Processing data: `r Sys.Date()`
+## Selected filters
 
-File identifier: `r params$hash`
-
-```{r}
-    report
+```{r filters, results='asis'}
+filter_labels <- c(
+  continent = "Continent", country = "Country", site = "Site owner",
+  exp_filter = "Experiment", logger_filter = "Logger type", ts_filter = "Climate variable",
+  veg_filter = "Only sites with vegetation surveys", lat_range = "Latitude range",
+  lon_range = "Longitude range", alt_range = "Altitude range",
+  tempres = "Temporal resolution", daterangets = "Time series date range",
+  manip = "Manipulation", insitu = "In situ", varmanip = "Climate variable manipulated",
+  citizens = "Citizen science", agelog = "Logger age", shield = "Shield",
+  climacc = "Measurement accuracy", sensheight = "Sensor height",
+  sensrange = "Sensor height range", licts = "Licence"
+)
+for (key in names(filter_labels)) {
+  cat("- **", filter_labels[[key]], ":** ", show_value(params[[key]]), "\n", sep = "")
+}
 ```
+
+*Note: The list records the current UI selections. Some sidebar controls are not yet implemented as data filters in the app.*
+
+The report describes metadata currently selected in the MDB exploration application: `r Sys.time()`

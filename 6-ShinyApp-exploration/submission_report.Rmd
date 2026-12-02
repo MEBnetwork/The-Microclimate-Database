@@ -1,164 +1,116 @@
 ---
-title: "Microclimate Database – data use request form"
-
-
-Microclimate Ecology and Biogeography Network (MEB)
-www.meb-network.com
-All data use must comply with the MEB Data Policy and acknowledge data contributors appropriately. At this stage, this implies offering co-authorship to all data contributors whose data is used in the final project, upon significant intellectual contribution.
-
-output: 
+title: "Microclimate Database - data use request form"
+output:
   pdf_document:
-    dev: png
+    latex_engine: xelatex
 params:
-
-  # ==========================================
-  # PEOPLE
-  # ==========================================
-  peoplename: NULL
-  surname: NULL
-  email: NULL
-  projectname: NULL
-  projectsummary: NULL
-
-  # ==========================================
-  # LOCATION
-  # ==========================================
-  choiceconcoor: NULL
-  continent: NULL
-  country: NULL
-  alt: NULL
-  lat: NULL
-  long: NULL
-
-  # ==========================================
-  # EXPERIMENTS
-  # ==========================================
-  expname: NULL
-  manip: NULL
-  insitu: NULL
-  climvarmanip: NULL
-  citizens: NULL
-
-  # ==========================================
-  # SITES
-  # ==========================================
-  sitname: NULL
-  habitat: NULL
-
-  # ==========================================
-  # LOGGERS
-  # ==========================================
-  logbrand: NULL
-  logtype: NULL
-  logage: NULL
-  logshield: NULL
-  loghomeshield: NULL
-
-  # ==========================================
-  # TIME SERIES
-  # ==========================================
-  climvar: NULL
-  accuracy: NULL
-  tempres: NULL
-  sensheight: NULL
-  sensrange: NULL
-  daterangets: NULL
-  licts: NULL
-
-  # ==========================================
-  # VEGETATION
-  # ==========================================
-  sampmeth: NULL
-  multilayers: NULL
-  plotsize: NULL
-  daterangeveg: NULL
-  licveg: NULL
-
-  # ==========================================
-  # SQL QUERIES
-  # ==========================================
-  queryloc: NULL
-  queryexp: NULL
-  querysit: NULL
-  querylog: NULL
-  queryts: NULL
-  queryveg: NULL
-
-  # ==========================================
-  # FILTERED TABLES
-  # ==========================================
-  tableloc: NULL
-  tableexp: NULL
-  tablesit: NULL
-  tablelog: NULL
-  tablets: NULL
-  tableveg: NULL
+  peoplename: null
+  surname: null
+  email: null
+  projectname: null
+  projectsummary: null
+  continent: null
+  country: null
+  site: null
+  exp_filter: null
+  logger_filter: null
+  ts_filter: null
+  veg_filter: null
+  lat_range: null
+  lon_range: null
+  alt_range: null
+  tempres: null
+  daterangets: null
+  manip: null
+  insitu: null
+  varmanip: null
+  citizens: null
+  agelog: null
+  shield: null
+  climacc: null
+  sensheight: null
+  sensrange: null
+  licts: null
+  tableloc: null
+  tableexp: null
+  tablesit: null
+  tablelog: null
+  tablets: null
+  tableveg: null
 ---
 
 ```{r setup, include=FALSE}
-pdf.options(useDingbats = T)
-knitr::opts_chunk$set(echo = F)
-knitr::opts_chunk$set(message = F)
-knitr::opts_chunk$set(warning = F)
+knitr::opts_chunk$set(echo = FALSE, message = FALSE, warning = FALSE)
+show_value <- function(x) {
+  if (is.null(x) || length(x) == 0 || all(is.na(x))) return("Not specified")
+  x <- as.character(x)
+  x <- x[!is.na(x) & nzchar(x)]
+  if (!length(x)) "Not specified" else paste(x, collapse = ", ")
+}
+report_tables <- list(
+  Locations = params$tableloc,
+  Sites = params$tablesit,
+  Experiments = params$tableexp,
+  Loggers = params$tablelog,
+  `Time series metadata` = params$tablets,
+  `Vegetation surveys` = params$tableveg
+)
 ```
 
-```{r}
-set.seed(66)
-# library(maptools)
-# library(sf)
-# library(plotbiomes)
-# library(tidyverse)
-# library(rnaturalearth)
-# library(rnaturalearthdata)
-DF = params$DF
-report = params$report
-# ==========================================
-# GET PARAMETERS
-# ==========================================
+**Microclimate Ecology and Biogeography Network (MEB)**  
 
-# People
-peoplename     <- params$peoplename
-surname        <- params$surname
-email          <- params$email
-projectname    <- params$projectname
-projectsummary <- params$projectsummary
+www.meb-network.com
 
-```
+All data use must comply with the MEB Data Policy and acknowledge data contributors appropriately. 
 
 Data request date: `r Sys.Date()`
 
 ## 1. Applicant information
 
-Full name of the main applicant: `r paste(peoplename, surname)`
+Full name: `r paste(show_value(params$peoplename), show_value(params$surname))`
 
-Email address: `r email`
+Email address: `r show_value(params$email)`
 
 ## 2. Project description
 
-Project title:  `r projectname`
+Project title: `r show_value(params$projectname)`
 
-Short summary: `r projectsummary`
+Project summary: `r show_value(params$projectsummary)`
 
 ## 3. Data requested
 
+## Filtered data overview
 
-## 4. Additional information or notes
+```{r counts, results='asis'}
+for (name in names(report_tables)) {
+  x <- report_tables[[name]]
+  cat("- **", name, ":** ", if (is.null(x)) 0 else nrow(x), " records\n", sep = "")
+}
+```
 
-For the sake of simplicity and time efficiency, we are exclusively requesting access to the open-access data.
+## Selected filters
 
+```{r filters, results='asis'}
+filter_labels <- c(
+  continent = "Continent", country = "Country", site = "Site owner",
+  exp_filter = "Experiment", logger_filter = "Logger type", ts_filter = "Climate variable",
+  veg_filter = "Only sites with vegetation surveys", lat_range = "Latitude range",
+  lon_range = "Longitude range", alt_range = "Altitude range",
+  tempres = "Temporal resolution", daterangets = "Time series date range",
+  manip = "Manipulation", insitu = "In situ", varmanip = "Climate variable manipulated",
+  citizens = "Citizen science", agelog = "Logger age", shield = "Shield",
+  climacc = "Measurement accuracy", sensheight = "Sensor height",
+  sensrange = "Sensor height range", licts = "Licence"
+)
+for (key in names(filter_labels)) {
+  cat("- **", filter_labels[[key]], ":** ", show_value(params[[key]]), "\n", sep = "")
+}
+```
 
-## 5. Submission Instructions
+*Note: The list records the current UI selections. Some sidebar controls are not yet implemented as data filters in the app.*
+
+## 4. Submission instructions
 
 Please email the completed form to: meb-network@outlook.com
 
 You will receive a confirmation of receipt and further information on data availability. The process from submitting this form to receiving the data can take a few weeks.
-
-
-
-
-
-## 
-
-```{r}
-    report
-```
