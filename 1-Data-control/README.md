@@ -45,6 +45,8 @@ The image does not require an internet connection once it has been pulled. Encry
 
 The file `inst/extdata/ExamplePass.xlsx` is a small made-up dataset built to illustrate how the app works.
 
+This walk-through describes version 0.9.103, the version in this repository and in the image above. Later versions of the app check more, so the same file can get a different verdict there. Each version comes with its own example file that passes on that version.
+
 1. Open the page.
 2. Upload `ExamplePass.xlsx` and press **Check my submission**. After several seconds, the verdict should show **Pass** with no Critical findings.
 3. To build the submission package, answer the question about the Major findings with **Build as it is**, and on the Review tab answer "What unit are your sensor heights in?" with **Centimetres**.
