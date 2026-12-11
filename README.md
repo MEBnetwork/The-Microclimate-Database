@@ -4,7 +4,7 @@
 [![Contributors](https://img.shields.io/github/contributors/MEBnetwork/The-Microclimate-DataBase.svg?style=for-the-badge)](https://github.com/MEBnetwork/The-Microclimate-DataBase/graphs/contributors)
 [![Forks](https://img.shields.io/github/forks/MEBnetwork/The-Microclimate-DataBase.svg?style=for-the-badge)](https://github.com/MEBnetwork/The-Microclimate-DataBase/network/members)
 [![Stargazers](https://img.shields.io/github/stars/MEBnetwork/The-Microclimate-DataBase.svg?style=for-the-badge)](https://github.com/MEBnetwork/The-Microclimate-DataBase/stargazers)
-[![Issues](https://img.shields.io/github/issues/MEBnetwork/The-Microclimate-DataBase.svg)](https://github.com/MEBnetwork/The-Microclimate-DataBase/issues)
+[![Issues](https://img.shields.io/github/issues/MEBnetwork/The-Microclimate-DataBase.svg?style=for-the-badge)](https://github.com/MEBnetwork/The-Microclimate-DataBase/issues)
 [![MIT License](https://img.shields.io/github/license/MEBnetwork/The-Microclimate-DataBase.svg?style=for-the-badge)](https://github.com/MEBnetwork/The-Microclimate-DataBase/blob/main/LICENSE)
 
 <!-- PROJECT LOGO -->
