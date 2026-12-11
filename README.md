@@ -1,17 +1,17 @@
 <a id="readme-top"></a>
 
 <!-- PROJECT SHIELDS -->
-[![Contributors](https://img.shields.io/github/contributors/MEBnetwork/The-Microclimate-DataBase.svg?style=for-the-badge)](https://github.com/MEBnetwork/The-Microclimate-DataBase/graphs/contributors)
-[![Forks](https://img.shields.io/github/forks/MEBnetwork/The-Microclimate-DataBase.svg?style=for-the-badge)](https://github.com/MEBnetwork/The-Microclimate-DataBase/network/members)
-[![Stargazers](https://img.shields.io/github/stars/MEBnetwork/The-Microclimate-DataBase.svg?style=for-the-badge)](https://github.com/MEBnetwork/The-Microclimate-DataBase/stargazers)
-[![Issues](https://img.shields.io/github/issues/MEBnetwork/The-Microclimate-DataBase.svg?style=for-the-badge)](https://github.com/MEBnetwork/The-Microclimate-DataBase/issues)
-[![MIT License](https://img.shields.io/github/license/MEBnetwork/The-Microclimate-DataBase.svg?style=for-the-badge)](https://github.com/MEBnetwork/The-Microclimate-DataBase/blob/main/LICENSE)
+[![Contributors](https://img.shields.io/github/contributors/MEBnetwork/The-Microclimate-Database.svg?style=for-the-badge)](https://github.com/MEBnetwork/The-Microclimate-Database/graphs/contributors)
+[![Forks](https://img.shields.io/github/forks/MEBnetwork/The-Microclimate-Database.svg?style=for-the-badge)](https://github.com/MEBnetwork/The-Microclimate-Database/network/members)
+[![Stargazers](https://img.shields.io/github/stars/MEBnetwork/The-Microclimate-Database.svg?style=for-the-badge)](https://github.com/MEBnetwork/The-Microclimate-Database/stargazers)
+[![Issues](https://img.shields.io/github/issues/MEBnetwork/The-Microclimate-Database.svg?style=for-the-badge)](https://github.com/MEBnetwork/The-Microclimate-Database/issues)
+[![MIT License](https://img.shields.io/github/license/MEBnetwork/The-Microclimate-Database.svg?style=for-the-badge)](https://github.com/MEBnetwork/The-Microclimate-Database/blob/main/LICENSE)
 
 <!-- PROJECT LOGO -->
 <br />
 
 <div align="center">
-  <a href="https://github.com/MEBnetwork/The-Microclimate-DataBase">
+  <a href="https://github.com/MEBnetwork/The-Microclimate-Database">
     <img src="image/logo.png" alt="MDB Logo" width="200" height="126"/>
   </a>
   <h2 align="center">The Microclimate DataBase</h2>
@@ -22,11 +22,11 @@
     This repository contains all the scripts that handle the data workflow,
     from data owner submission to interactive exploration in the database.
     <br /><br />
-    <a href="https://github.com/MEBnetwork/The-Microclimate-DataBase"><strong>Explore the docs »</strong></a>
+    <a href="https://github.com/MEBnetwork/The-Microclimate-Database"><strong>Explore the docs »</strong></a>
     <br /><br />
-    <a href="https://github.com/MEBnetwork/The-Microclimate-DataBase/issues/new?labels=bug&template=bug-report---.md">Report Bug</a>
+    <a href="https://github.com/MEBnetwork/The-Microclimate-Database/issues/new?labels=bug&template=bug-report---.md">Report Bug</a>
     ·
-    <a href="https://github.com/MEBnetwork/The-Microclimate-DataBase/issues/new?labels=enhancement&template=feature-request---.md">Request Feature</a>
+    <a href="https://github.com/MEBnetwork/The-Microclimate-Database/issues/new?labels=enhancement&template=feature-request---.md">Request Feature</a>
   </p>
 </div>
 
@@ -49,7 +49,7 @@
 ## About The Project
 
 <div align="center">
-  <a href="https://github.com/MEBnetwork/The-Microclimate-DataBase">
+  <a href="https://github.com/MEBnetwork/The-Microclimate-Database">
     <img src="image/Data-processing-pipeline.png" alt="Data Processing Pipeline" width="1050"/>
   </a>
 </div>
@@ -101,8 +101,8 @@ The entire pipeline was built in **R** and **PostgreSQL**. The data control app 
 This pipeline is free to reuse. Clone the repository to run the different scripts on your server:
 
 ```bash
-git clone https://github.com/MEBnetwork/The-Microclimate-DataBase.git
-cd The-Microclimate-DataBase
+git clone https://github.com/MEBnetwork/The-Microclimate-Database.git
+cd The-Microclimate-Database
 ```
 
 Each pipeline step has its own README with detailed instructions. Start with [`0-SQL-database-creation/`](0-SQL-database-creation/) to set up the database, then follow the numbered folders in order.
@@ -132,11 +132,11 @@ Each folder contains a dedicated `README.md` with detailed usage instructions.
 - [ ] Add vegetation data processing
 - [ ] Add connection to other related databases
 
-See the [open issues](https://github.com/MEBnetwork/The-Microclimate-DataBase/issues) for a full list of proposed features and known issues.
+See the [open issues](https://github.com/MEBnetwork/The-Microclimate-Database/issues) for a full list of proposed features and known issues.
 
 ### Top contributors
-<a href="https://github.com/MEBnetwork/The-Microclimate-DataBase/graphs/contributors">
-  <img src="https://contrib.rocks/image?repo=MEBnetwork/The-Microclimate-DataBase" alt="Contributors"/>
+<a href="https://github.com/MEBnetwork/The-Microclimate-Database/graphs/contributors">
+  <img src="https://contrib.rocks/image?repo=MEBnetwork/The-Microclimate-Database" alt="Contributors"/>
 </a>
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
